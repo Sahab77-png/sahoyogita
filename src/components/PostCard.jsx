@@ -1,10 +1,9 @@
-
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
-import { useTranslation } from 'react-i18next' // ইমপৰ্ট কৰক
+import { useTranslation } from 'react-i18next'
 
 export default function PostCard({ post, onUpdate, currentUser }) {
-  const { t, i18n } = useTranslation() // i18n যোগ কৰক (তাৰিখৰ ভাষাৰ বাবে)
+  const { t, i18n } = useTranslation()
   
   const [comments, setComments] = useState([])
   const [newComment, setNewComment] = useState('')
@@ -14,10 +13,8 @@ export default function PostCard({ post, onUpdate, currentUser }) {
   const [isEditing, setIsEditing] = useState(false)
   const [editContent, setEditContent] = useState(post.content || '')
   
-  // নতুন: views ষ্টেট
   const [views, setViews] = useState(post.views || 0)
 
-  // নতুন: পোষ্ট চালেই ভিউ বঢ়োৱাৰ লজিক (localStorage ৰ জৰিয়তে বাৰে বাৰে বাঢ়ি নাযায়)
   useEffect(() => {
     const viewedPosts = JSON.parse(localStorage.getItem('viewedPosts') || '[]')
     
@@ -101,7 +98,6 @@ export default function PostCard({ post, onUpdate, currentUser }) {
     <div style={{ background: 'white', border: '1px solid #ddd', borderRadius: 8, padding: 16, marginBottom: 16 }}>
       
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        {/* ইউজাৰৰ নাম আৰু আভাটাৰ */}
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10 }}>
           {post.profiles?.avatar_url ? (
             <img src={post.profiles.avatar_url} alt="Avatar" style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover' }} />
@@ -114,7 +110,6 @@ export default function PostCard({ post, onUpdate, currentUser }) {
             <strong>{post.profiles?.full_name || post.profiles?.username || 'User'}</strong>
             <div style={{ fontSize: 12, color: '#666' }}>
               @{post.profiles?.username} • {' '}
-              {/* তাৰিখ আৰু সময় */}
               {new Intl.DateTimeFormat(i18n.language, { 
                 dateStyle: 'medium', 
                 timeStyle: 'short' 
@@ -123,7 +118,6 @@ export default function PostCard({ post, onUpdate, currentUser }) {
           </div>
         </div>
 
-        {/* এডিট/ডিলিট বুটাম */}
         {currentUser?.id === post.user_id && (
           <div style={{ display: 'flex', gap: 10 }}>
             <button onClick={() => setIsEditing(!isEditing)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#0066cc' }}>
@@ -136,7 +130,6 @@ export default function PostCard({ post, onUpdate, currentUser }) {
         )}
       </div>
 
-      {/* এডিট ম'ড আৰু নৰ্মেল ম'ড */}
       {isEditing ? (
         <div style={{ marginTop: 10 }}>
           <textarea 
@@ -154,14 +147,25 @@ export default function PostCard({ post, onUpdate, currentUser }) {
         post.content && <p style={{ whiteSpace: 'pre-wrap' }}>{post.content}</p>
       )}
 
+      {/* আপডেট কৰা ভিডিঅ' টেগ */}
       {post.media_url && post.media_type === 'video' && (
-        <video src={post.media_url} controls style={{ width: '100%', borderRadius: 8, marginTop: 10 }} />
+        <video 
+          src={post.media_url} 
+          controls 
+          playsInline 
+          crossOrigin="anonymous"
+          preload="metadata"
+          style={{ width: '100%', borderRadius: 8, marginTop: 10 }} 
+        />
       )}
+      
       {post.media_url && post.media_type === 'audio' && (
         <audio src={post.media_url} controls style={{ width: '100%', marginTop: 10 }} />
       )}
+      
+      {/* আপডেট কৰা ইমেজ টেগ */}
       {post.media_url && post.media_type === 'image' && (
-        <img src={post.media_url} alt="" style={{ width: '100%', borderRadius: 8, marginTop: 10 }} />
+        <img src={post.media_url} alt="" loading="lazy" style={{ width: '100%', borderRadius: 8, marginTop: 10 }} />
       )}
 
       <div style={{ display: 'flex', gap: 20, marginTop: 12, paddingTop: 12, borderTop: '1px solid #eee' }}>
@@ -175,7 +179,6 @@ export default function PostCard({ post, onUpdate, currentUser }) {
           🔗 {t('share')}
         </button>
         
-        {/* নতুন: ভিউ কাউন্টাৰ */}
         <span style={{ fontSize: 15, color: '#666', display: 'flex', alignItems: 'center' }}>
           👁️ {views} {t('views')}
         </span>
