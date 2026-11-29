@@ -2,13 +2,12 @@ import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useTranslation } from 'react-i18next'
 
-export default function Login({ setIsRecovering, initialView = 'login'}) {
+export default function Login({ setIsRecovering, initialView = 'login' }) {
   const { 
     signIn, signUp, verifySignupOtp, sendResetOtp, verifyResetOtp, updatePassword 
   } = useAuth()
   const { t, i18n } = useTranslation()
 
-  // view: 'login', 'signup', 'signup_otp', 'forgot_email', 'forgot_otp', 'forgot_reset'
   const [view, setView] = useState(initialView) 
   
   const [email, setEmail] = useState('')
@@ -22,35 +21,9 @@ export default function Login({ setIsRecovering, initialView = 'login'}) {
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('')
 
-  // ১. লগইন আৰু ছাইন আপ
-  const handleVerifyResetOtp = async (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
     setError(''); setMessage(''); setLoading(true)
-    const { error } = await verifyResetOtp(email, otp)
-    if (error) {
-      setError(error.message)
-    } else {
-      setMessage(t('otp_verified'))
-      setView('forgot_reset'); setOtp('')
-      if (setIsRecovering) setIsRecovering(true)
-    }
-  setLoading(false)
-  }
-
-  const handleUpdatePassword = async (e) => {
-    e.preventDefault()
-    setError(''); setLoading(true)
-    const { error } = await updatePassword(newPassword)
-    if (error) {
-      setError(error.message)
-    } else {
-      alert(t('password_update'))
-      setView('login'); setNewPassword(''); setPassword('')
-      if (setIsRecovering) setIsRecovering(false)
-    }
-  setLoading(false)
-  }
-
     if (view === 'login') {
       const result = await signIn(email, password)
       if (result.error) setError(result.error.message)
@@ -65,62 +38,67 @@ export default function Login({ setIsRecovering, initialView = 'login'}) {
     setLoading(false)
   }
 
-  // ২. ছাইন আপ OTP ভেৰিফাই
   const handleVerifySignupOtp = async (e) => {
     e.preventDefault()
     setError(''); setLoading(true)
     const { error } = await verifySignupOtp(email, otp)
-    if (error) setError(error.message)
-    else {
+    if (error) {
+      setError(error.message)
+    } else {
       alert(t('signup_success'))
       setView('login'); setOtp(''); setPassword('')
     }
     setLoading(false)
   }
 
-  // ৩. ৰিছেট OTP পঠিওৱা
   const handleSendResetOtp = async (e) => {
     e.preventDefault()
     setError(''); setMessage(''); setLoading(true)
     const { error } = await sendResetOtp(email)
-    if (error) setError(error.message)
-    else {
+    if (error) {
+      setError(error.message)
+    } else {
       setMessage(t('otp_sent'))
       setView('forgot_otp')
     }
     setLoading(false)
   }
 
-  // ৪. ৰিছেট OTP ভেৰিফাই
   const handleVerifyResetOtp = async (e) => {
     e.preventDefault()
     setError(''); setMessage(''); setLoading(true)
     const { error } = await verifyResetOtp(email, otp)
-    if (error) setError(error.message)
-    else {
-      setMessage(t('otp_verified'))
-      setView('forgot_reset'); setOtp('')
+    if (error) {
+      setError(error.message)
+      setLoading(false)
+    } else {
+      // সফল হ'লে App.jsx ক কোৱা যে আমি ৰিছেট ম'ডত আছোঁ
+      if (setIsRecovering) setIsRecovering(true)
+      setView('forgot_reset')
+      setLoading(false)
     }
-    setLoading(false)
   }
 
-  // ৫. নতুন পাছৱৰ্ড ছেভ
   const handleUpdatePassword = async (e) => {
     e.preventDefault()
     setError(''); setLoading(true)
     const { error } = await updatePassword(newPassword)
-    if (error) setError(error.message)
-    else {
+    if (error) {
+      setError(error.message)
+      setLoading(false)
+    } else {
       alert(t('password_updated'))
-      setView('login'); setNewPassword(''); setPassword('')
+      setNewPassword(''); setPassword('')
+      
+      // পাছৱৰ্ড ছেভ হোৱাৰ পিছত ৰিছেট ম'ড বন্ধ কৰক (তেতিয়া App.jsx এ Feed দেখুৱাব)
+      if (setIsRecovering) setIsRecovering(false)
+      setView('login')
+      setLoading(false)
     }
-    setLoading(false)
   }
 
   return (
     <div style={{ maxWidth: 400, margin: '50px auto', padding: 20 }}>
-      
-      {/* ভাষা সলনি কৰাৰ ড্ৰপডাউন (ভুল ঠিক কৰা হৈছে) */}
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 20 }}>
         <select
           onChange={(e) => i18n.changeLanguage(e.target.value)}
@@ -138,7 +116,6 @@ export default function Login({ setIsRecovering, initialView = 'login'}) {
 
       <h1 style={{ textAlign: 'center' }}>Sahoyogita</h1>
 
-      {/* ১. লগইন আৰু ছাইন আপ */}
       {(view === 'login' || view === 'signup') && (
         <>
           <h2 style={{ textAlign: 'center' }}>{view === 'signup' ? t('signup') : t('login')}</h2>
@@ -151,15 +128,12 @@ export default function Login({ setIsRecovering, initialView = 'login'}) {
             )}
             <input type="email" placeholder={t('email')} value={email} onChange={(e) => setEmail(e.target.value)} required style={{ padding: 10, fontSize: 16 }} />
             <input type="password" placeholder={t('password')} value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} style={{ padding: 10, fontSize: 16 }} />
-            
             {error && <p style={{ color: 'red' }}>{error}</p>}
             {message && <p style={{ color: 'green' }}>{message}</p>}
-            
             <button type="submit" disabled={loading} style={{ padding: 12, fontSize: 16, background: '#4CAF50', color: 'white', border: 'none', borderRadius: 4, cursor: 'pointer' }}>
               {loading ? t('wait') : (view === 'signup' ? t('signup') : t('login'))}
             </button>
           </form>
-
           <div style={{ textAlign: 'center', marginTop: 20 }}>
             <button onClick={() => { setView(view === 'login' ? 'signup' : 'login'); setError(''); setMessage('') }} style={{ background: 'none', border: 'none', color: '#0066cc', cursor: 'pointer', textDecoration: 'underline' }}>
               {view === 'signup' ? t('loginNow') : t('createAccount')}
@@ -172,7 +146,6 @@ export default function Login({ setIsRecovering, initialView = 'login'}) {
         </>
       )}
 
-      {/* ২. ছাইন আপ OTP */}
       {view === 'signup_otp' && (
         <>
           <h2 style={{ textAlign: 'center' }}>{t('verify_email')}</h2>
@@ -186,7 +159,6 @@ export default function Login({ setIsRecovering, initialView = 'login'}) {
         </>
       )}
 
-      {/* ৩. পাছৱৰ্ড পাহৰিছে (Email) */}
       {view === 'forgot_email' && (
         <>
           <h2 style={{ textAlign: 'center' }}>{t('reset_password')}</h2>
@@ -200,7 +172,6 @@ export default function Login({ setIsRecovering, initialView = 'login'}) {
         </>
       )}
 
-      {/* ৪. পাছৱৰ্ড পাহৰিছে (OTP) */}
       {view === 'forgot_otp' && (
         <>
           <h2 style={{ textAlign: 'center' }}>{t('enter_otp_title')}</h2>
@@ -213,7 +184,6 @@ export default function Login({ setIsRecovering, initialView = 'login'}) {
         </>
       )}
 
-      {/* ৫. নতুন পাছৱৰ্ড */}
       {view === 'forgot_reset' && (
         <>
           <h2 style={{ textAlign: 'center' }}>{t('reset_password')}</h2>

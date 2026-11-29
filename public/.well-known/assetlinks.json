@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.sahoyogita.app",
+        "sha256_cert_fingerprints": ["9B:DF:1C:3D:1B:F3:B2:62:49:3B:70:77:03:2E:28:1F:3E:57:0D:AA:B8:82:97:D9:BC:F3:20:DA:6D:F1:A4:29"]
+      }
+    }]
