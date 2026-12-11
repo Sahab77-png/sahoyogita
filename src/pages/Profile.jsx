@@ -1,17 +1,19 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { useAuth } from '../context/AuthContext'
-import { useTranslation } from 'react-i18next' // ইমপৰ্ট কৰক
+import { useTranslation } from 'react-i18next'
 
 export default function Profile({ onClose }) {
   const { user } = useAuth()
-  const { t } = useTranslation() // t ব্যৱহাৰ কৰক
+  const { t } = useTranslation() 
   
   const [profile, setProfile] = useState(null)
   const [bio, setBio] = useState('')
+  const [fullName, setFullName] = useState('')
   const [file, setFile] = useState(null)
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
+  const [isEnhancing, setIsEnhancing] = useState(false)
 
   useEffect(() => {
     fetchProfile()
@@ -26,8 +28,19 @@ export default function Profile({ onClose }) {
     if (!error) {
       setProfile(data)
       setBio(data.bio || '')
+      setFullName(data.full_name || '')
     }
     setLoading(false)
+  }
+
+  // AI Enhance Placeholder
+  const handleAIEnhance = () => {
+    if (!bio.trim()) return;
+    setIsEnhancing(true);
+    setTimeout(() => {
+      alert("✨ AI Bio Enhancement feature coming soon with Gemini API!");
+      setIsEnhancing(false);
+    }, 1500);
   }
 
   const handleUpdate = async (e) => {
@@ -35,21 +48,37 @@ export default function Profile({ onClose }) {
     setUploading(true)
     let avatarUrl = profile.avatar_url
 
-    // যদি নতুন ছবি বাছনি কৰে, তেন্তে আপলোড কৰক
     if (file) {
       const fileExt = file.name.split('.').pop()
-      const filePath = `avatars/${user.id}/${Date.now()}.${fileExt}`
-      const { error: uploadError } = await supabase.storage
-        .from('media')
-        .upload(filePath, file)
+      const fileName = `avatars/${user.id}/${Date.now()}.${fileExt}`
 
-      if (!uploadError) {
-        const { data: { publicUrl } } = supabase.storage
-          .from('media')
-          .getPublicUrl(filePath)
-        avatarUrl = publicUrl
-      } else {
-        alert(t('upload_failed') + uploadError.message)
+      try {
+        // R2 লৈ এভাটাৰ আপলোড কৰাৰ লজিক
+        const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/generate-r2-upload-url`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`
+          },
+          body: JSON.stringify({ fileName: fileName, fileType: file.type })
+        });
+        
+        const { url, error: edgeError } = await res.json();
+        if (edgeError) throw new Error(edgeError);
+
+        const uploadRes = await fetch(url, {
+          method: 'PUT',
+          body: file,
+          headers: { 'Content-Type': file.type }
+        });
+
+        if (!uploadRes.ok) throw new Error('R2 Upload failed');
+
+        avatarUrl = `${import.meta.env.VITE_R2_PUBLIC_URL}/${fileName}`;
+
+      } catch (err) {
+        console.error(err);
+        alert(t('upload_failed') + err.message)
         setUploading(false)
         return
       }
@@ -58,13 +87,13 @@ export default function Profile({ onClose }) {
     // ডাটাবেছ আপডেট কৰক
     const { error } = await supabase
       .from('profiles')
-      .update({ bio: bio, avatar_url: avatarUrl })
+      .update({ bio: bio, full_name: fullName, avatar_url: avatarUrl })
       .eq('id', user.id)
 
     if (error) alert(t('update_failed') + error.message)
     else {
       alert(t('profile_updated'))
-      setProfile({ ...profile, bio, avatar_url: avatarUrl })
+      setProfile({ ...profile, bio, full_name: fullName, avatar_url: avatarUrl })
     }
     setUploading(false)
   }
@@ -87,10 +116,19 @@ export default function Profile({ onClose }) {
           </div>
         )}
         
-        <input type="file" accept="image/*" onChange={(e) => setFile(e.target.files[0])} style={{ fontSize: 14 }} />
+        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setFile(e.target.files[0])} style={{ fontSize: 14 }} />
       </div>
 
       <form onSubmit={handleUpdate} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div>
+          <label style={{ fontSize: 14, color: '#555' }}>Full Name:</label>
+          <input
+            type="text"
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+            style={{ width: '100%', padding: 10, fontSize: 16, borderRadius: 4, border: '1px solid #ccc', marginTop: 5 }}
+          />
+        </div>
         <div>
           <label style={{ fontSize: 14, color: '#555' }}>{t('bio')}:</label>
           <textarea
@@ -100,8 +138,16 @@ export default function Profile({ onClose }) {
             rows={3}
             style={{ width: '100%', padding: 10, fontSize: 16, borderRadius: 4, border: '1px solid #ccc', marginTop: 5 }}
           />
+          <button 
+            type="button" 
+            onClick={handleAIEnhance} 
+            disabled={isEnhancing || uploading}
+            style={{ marginTop: 8, padding: '6px 12px', background: '#9C27B0', color: 'white', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}
+          >
+            {isEnhancing ? 'Enhancing...' : '✨ AI Enhance Bio'}
+          </button>
         </div>
-        <button type="submit" disabled={uploading} style={{ padding: 12, background: '#4CAF50', color: 'white', border: 'none', borderRadius: 4, cursor: 'pointer' }}>
+        <button type="submit" disabled={uploading} style={{ padding: 12, background: '#4CAF50', color: 'white', border: 'none', borderRadius: 4, cursor: 'pointer', marginTop: 10 }}>
           {uploading ? t('saving') : t('save_profile')}
         </button>
       </form>

@@ -12,12 +12,14 @@ export default function PostCard({ post, onUpdate, currentUser }) {
   const [showComments, setShowComments] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
   const [editContent, setEditContent] = useState(post.content || '')
-  
   const [views, setViews] = useState(post.views || 0)
+
+  const [editingCommentId, setEditingCommentId] = useState(null)
+  const [editCommentContent, setEditCommentContent] = useState('')
+  const [factCheckMessage, setFactCheckMessage] = useState('')
 
   useEffect(() => {
     const viewedPosts = JSON.parse(localStorage.getItem('viewedPosts') || '[]')
-    
     if (!viewedPosts.includes(post.id)) {
       supabase.rpc('increment_post_view', { post_id: post.id }).then(({ error }) => {
         if (!error) {
@@ -49,24 +51,40 @@ export default function PostCard({ post, onUpdate, currentUser }) {
 
   const toggleLike = async () => {
     if (isLiked) {
-      await supabase.from('likes').delete()
-        .eq('post_id', post.id).eq('user_id', currentUser.id)
+      await supabase.from('likes').delete().eq('post_id', post.id).eq('user_id', currentUser.id)
     } else {
       await supabase.from('likes').insert({ post_id: post.id, user_id: currentUser.id })
     }
     loadInteractions()
   }
 
-  const addComment = async (e) => {
-    e.preventDefault()
-    if (!newComment.trim()) return
-    await supabase.from('comments').insert({
-      post_id: post.id,
-      user_id: currentUser.id,
-      content: newComment.trim(),
-    })
-    setNewComment('')
+  const handleUpdateComment = async (commentId) => {
+    if (!editCommentContent.trim()) return
+    await supabase.from('comments').update({ content: editCommentContent }).eq('id', commentId)
+    setEditingCommentId(null)
+    setEditCommentContent('')
     loadInteractions()
+  }
+
+  const handleDeleteComment = async (commentId) => {
+    if (window.confirm(t('confirm_delete_comment') || "Are you sure you want to delete this comment?")) {
+      await supabase.from('comments').delete().eq('id', commentId)
+      loadInteractions()
+    }
+  }
+
+  const handleDelete = async () => {
+    if (window.confirm(t('confirm_delete'))) {
+      await supabase.from('posts').delete().eq('id', post.id)
+      onUpdate()
+    }
+  }
+
+  const handleSaveEdit = async () => {
+    if (!editContent.trim()) return
+    await supabase.from('posts').update({ content: editContent }).eq('id', post.id)
+    setIsEditing(false)
+    onUpdate()
   }
 
   const sharePost = async () => {
@@ -79,19 +97,12 @@ export default function PostCard({ post, onUpdate, currentUser }) {
     }
   }
 
-  const handleDelete = async () => {
-    const confirmDelete = window.confirm(t('confirm_delete'))
-    if (confirmDelete) {
-      await supabase.from('posts').delete().eq('id', post.id)
-      onUpdate()
-    }
+  const handleAIEnhance = () => {
+    alert("✨ AI Enhance feature will be integrated soon using Gemini API!");
   }
 
-  const handleSaveEdit = async () => {
-    if (!editContent.trim()) return
-    await supabase.from('posts').update({ content: editContent }).eq('id', post.id)
-    setIsEditing(false)
-    onUpdate()
+  const handleFactCheck = () => {
+    setFactCheckMessage(t('fact_check_disclaimer') || "Disclaimer: AI fact-checking may not be 100% accurate. For state-level volunteer fact-check networks, please contact sahabuddinsheikh877@gmail.com.");
   }
 
   return (
@@ -110,10 +121,7 @@ export default function PostCard({ post, onUpdate, currentUser }) {
             <strong>{post.profiles?.full_name || post.profiles?.username || 'User'}</strong>
             <div style={{ fontSize: 12, color: '#666' }}>
               @{post.profiles?.username} • {' '}
-              {new Intl.DateTimeFormat(i18n.language, { 
-                dateStyle: 'medium', 
-                timeStyle: 'short' 
-              }).format(new Date(post.created_at))}
+              {new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(post.created_at))}
             </div>
           </div>
         </div>
@@ -138,34 +146,49 @@ export default function PostCard({ post, onUpdate, currentUser }) {
             style={{ width: '100%', padding: 8, fontSize: 16, borderRadius: 4, border: '1px solid #ccc' }}
             rows={3}
           />
-          <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
+          <div style={{ display: 'flex', gap: 10, marginTop: 8, flexWrap: 'wrap' }}>
             <button onClick={handleSaveEdit} style={{ padding: '5px 15px', background: '#4CAF50', color: 'white', border: 'none', borderRadius: 4 }}>{t('save')}</button>
             <button onClick={() => setIsEditing(false)} style={{ padding: '5px 15px', background: '#ccc', color: 'black', border: 'none', borderRadius: 4 }}>{t('cancel')}</button>
+            <button onClick={handleAIEnhance} style={{ padding: '5px 15px', background: '#9C27B0', color: 'white', border: 'none', borderRadius: 4 }}>{t('ai_enhance')}</button>
           </div>
         </div>
       ) : (
-        post.content && <p style={{ whiteSpace: 'pre-wrap' }}>{post.content}</p>
+        <div>
+          {post.content && <p style={{ whiteSpace: 'pre-wrap', marginBottom: 8 }}>{post.content}</p>}
+          <button onClick={handleFactCheck} style={{ background: 'none', border: '1px solid #0066cc', color: '#0066cc', padding: '4px 8px', borderRadius: 4, fontSize: 12, cursor: 'pointer', marginBottom: 8 }}>
+            {t('fact_check')}
+          </button>
+          {factCheckMessage && (
+            <div style={{ background: '#fff3cd', color: '#856404', padding: 10, borderRadius: 4, fontSize: 12, marginBottom: 10 }}>
+              {factCheckMessage}
+            </div>
+          )}
+        </div>
       )}
 
-      {/* আপডেট কৰা ভিডিঅ' টেগ */}
       {post.media_url && post.media_type === 'video' && (
-        <video 
-          src={post.media_url} 
-          controls 
-          playsInline 
-          crossOrigin="anonymous"
-          preload="metadata"
-          style={{ width: '100%', borderRadius: 8, marginTop: 10 }} 
-        />
+        <video src={post.media_url} controls playsInline crossOrigin="anonymous" preload="metadata" style={{ width: '100%', borderRadius: 8, marginTop: 10 }} />
       )}
-      
       {post.media_url && post.media_type === 'audio' && (
         <audio src={post.media_url} controls style={{ width: '100%', marginTop: 10 }} />
       )}
-      
-      {/* আপডেট কৰা ইমেজ টেগ */}
       {post.media_url && post.media_type === 'image' && (
         <img src={post.media_url} alt="" loading="lazy" style={{ width: '100%', borderRadius: 8, marginTop: 10 }} />
+      )}
+
+      {/* ডকুমেন্ট ডাউনলোড লিংক */}
+      {post.media_url && post.media_type === 'document' && (
+        <div style={{ marginTop: 10, padding: 10, background: '#f0f8ff', border: '1px solid #b0d4f1', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span style={{ fontSize: 24 }}>📄</span>
+          <a 
+            href={post.media_url} 
+            target="_blank" 
+            rel="noopener noreferrer"
+            style={{ color: '#0066cc', textDecoration: 'none', fontWeight: 'bold', flex: 1 }}
+          >
+            {t('download_document')}
+          </a>
+        </div>
       )}
 
       <div style={{ display: 'flex', gap: 20, marginTop: 12, paddingTop: 12, borderTop: '1px solid #eee' }}>
@@ -178,7 +201,6 @@ export default function PostCard({ post, onUpdate, currentUser }) {
         <button onClick={sharePost} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 15 }}>
           🔗 {t('share')}
         </button>
-        
         <span style={{ fontSize: 15, color: '#666', display: 'flex', alignItems: 'center' }}>
           👁️ {views} {t('views')}
         </span>
@@ -187,11 +209,42 @@ export default function PostCard({ post, onUpdate, currentUser }) {
       {showComments && (
         <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid #eee' }}>
           {comments.map(c => (
-            <div key={c.id} style={{ marginBottom: 8, fontSize: 14 }}>
-              <strong>@{c.profiles?.username}:</strong> {c.content}
+            <div key={c.id} style={{ marginBottom: 12, fontSize: 14, background: '#f9f9f9', padding: 8, borderRadius: 4 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                <div style={{ flex: 1 }}>
+                  <strong>@{c.profiles?.username}:</strong>{' '}
+                  {editingCommentId === c.id ? (
+                    <input
+                      type="text"
+                      value={editCommentContent}
+                      onChange={(e) => setEditCommentContent(e.target.value)}
+                      style={{ width: '80%', padding: 4, marginLeft: 4, borderRadius: 4, border: '1px solid #ccc' }}
+                    />
+                  ) : (
+                    c.content
+                  )}
+                </div>
+                
+                {currentUser?.id === c.user_id && (
+                  <div style={{ display: 'flex', gap: 5, marginLeft: 10 }}>
+                    {editingCommentId === c.id ? (
+                      <>
+                        <button onClick={() => handleUpdateComment(c.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'green', fontSize: 12 }}>✔️ {t('save')}</button>
+                        <button onClick={() => setEditingCommentId(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'gray', fontSize: 12 }}>❌</button>
+                      </>
+                    ) : (
+                      <>
+                        <button onClick={() => { setEditingCommentId(c.id); setEditCommentContent(c.content); }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#0066cc', fontSize: 12 }}>✏️</button>
+                        <button onClick={() => handleDeleteComment(c.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'red', fontSize: 12 }}>🗑️</button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           ))}
-          <form onSubmit={addComment} style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+          
+          <form onSubmit={(e) => { e.preventDefault(); if (!newComment.trim()) return; supabase.from('comments').insert({ post_id: post.id, user_id: currentUser.id, content: newComment.trim() }).then(() => { setNewComment(''); loadInteractions(); }) }} style={{ display: 'flex', gap: 8, marginTop: 8 }}>
             <input
               type="text"
               placeholder={t('comment_placeholder')}

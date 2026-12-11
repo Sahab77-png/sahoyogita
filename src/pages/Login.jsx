@@ -100,18 +100,27 @@ export default function Login({ setIsRecovering, initialView = 'login' }) {
   return (
     <div style={{ maxWidth: 400, margin: '50px auto', padding: 20 }}>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 20 }}>
-        <select
-          onChange={(e) => i18n.changeLanguage(e.target.value)}
-          value={i18n.language}
-          style={{ padding: '5px 10px', borderRadius: 4, border: '1px solid #ccc' }}
-        >
-          <option value="as">অসমীয়া</option>
-          <option value="en">English</option>
-          <option value="hi">हिन्दी</option>
-          <option value="bn">বাংলা</option>
-          <option value="ar">العربية (Arabic)</option>
-          <option value="ur">اردو (Urdu)</option>
-        </select>
+
+<select
+  onChange={(e) => i18n.changeLanguage(e.target.value)}
+  value={i18n.language}
+  style={{ padding: '5px 10px', borderRadius: 4, border: '1px solid #ccc' }}
+>
+  <option value="en">English</option>
+  <option value="as">অসমীয়া</option>
+  <option value="hi">हिन्दी</option>
+  <option value="bn">বাংলা</option>
+  <option value="ml">മലയാളം</option> {/* പുതിയത് */}
+  <option value="ar">العربية (Arabic)</option>
+  <option value="ur">اردو (Urdu)</option>
+  <option value="pt">Português (Brasil)</option>
+  <option value="ru">Русский (Russian)</option>
+  <option value="fr">Français (French)</option>
+  <option value="sv">Svenska (Swedish)</option>
+  <option value="sw">Kiswahili (Swahili)</option>
+  <option value="es">Español (Spanish)</option>
+</select>
+
       </div>
 
       <h1 style={{ textAlign: 'center' }}>Sahoyogita</h1>
