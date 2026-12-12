@@ -18,6 +18,10 @@ export default function PostCard({ post, onUpdate, currentUser }) {
   const [editCommentContent, setEditCommentContent] = useState('')
   const [factCheckMessage, setFactCheckMessage] = useState('')
 
+  // নতুন ষ্টেট: এআই লোড হৈ থকা অৱস্থা দেখুৱাবলৈ
+  const [isEnhancing, setIsEnhancing] = useState(false)
+  const [isFactChecking, setIsFactChecking] = useState(false)
+
   useEffect(() => {
     const viewedPosts = JSON.parse(localStorage.getItem('viewedPosts') || '[]')
     if (!viewedPosts.includes(post.id)) {
@@ -97,13 +101,68 @@ export default function PostCard({ post, onUpdate, currentUser }) {
     }
   }
 
-  const handleAIEnhance = () => {
-    alert("✨ AI Enhance feature will be integrated soon using Gemini API!");
+  // ==========================================
+  // এখান থেকে নতুন AI লজিক শুরু (Gemini API)
+  // ==========================================
+
+  const handleAIEnhance = async () => {
+    if (!editContent.trim()) return;
+    setIsEnhancing(true);
+    try {
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/gemini-enhance`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`
+        },
+        body: JSON.stringify({
+          prompt: `Improve the following social media post. Fix grammar, spelling, and make it sound natural and engaging in the same language. Return ONLY the improved text, nothing else: "${editContent}"`
+        })
+      });
+      const data = await res.json();
+      if (data.result) {
+        setEditContent(data.result.trim());
+      } else {
+        alert(data.error || "Failed to enhance text.");
+      }
+    } catch (err) {
+      console.error(err);
+      alert("Error connecting to AI server.");
+    }
+    setIsEnhancing(false);
   }
 
-  const handleFactCheck = () => {
-    setFactCheckMessage(t('fact_check_disclaimer') || "Disclaimer: AI fact-checking may not be 100% accurate. For state-level volunteer fact-check networks, please contact sahabuddinsheikh877@gmail.com.");
+  const handleFactCheck = async () => {
+    if (!post.content) return;
+    setFactCheckMessage("Checking facts with AI... ⏳");
+    setIsFactChecking(true);
+    try {
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/gemini-enhance`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`
+        },
+        body: JSON.stringify({
+          prompt: `Fact-check this statement briefly: "${post.content}". Respond in the same language as the statement.`
+        })
+      });
+      const data = await res.json();
+      if (data.result) {
+        setFactCheckMessage(data.result + "\n\n" + (t('fact_check_disclaimer') || "Disclaimer: AI may not be 100% accurate."));
+      } else {
+        setFactCheckMessage("Failed to fact-check: " + (data.error || "Unknown error"));
+      }
+    } catch (err) {
+      console.error(err);
+      setFactCheckMessage("Error connecting to AI server.");
+    }
+    setIsFactChecking(false);
   }
+
+  // ==========================================
+  // নতুন AI লজিক শেষ
+  // ==========================================
 
   return (
     <div style={{ background: 'white', border: '1px solid #ddd', borderRadius: 8, padding: 16, marginBottom: 16 }}>
@@ -149,17 +208,24 @@ export default function PostCard({ post, onUpdate, currentUser }) {
           <div style={{ display: 'flex', gap: 10, marginTop: 8, flexWrap: 'wrap' }}>
             <button onClick={handleSaveEdit} style={{ padding: '5px 15px', background: '#4CAF50', color: 'white', border: 'none', borderRadius: 4 }}>{t('save')}</button>
             <button onClick={() => setIsEditing(false)} style={{ padding: '5px 15px', background: '#ccc', color: 'black', border: 'none', borderRadius: 4 }}>{t('cancel')}</button>
-            <button onClick={handleAIEnhance} style={{ padding: '5px 15px', background: '#9C27B0', color: 'white', border: 'none', borderRadius: 4 }}>{t('ai_enhance')}</button>
+            
+            {/* AI Enhance বাটনে লোডিং অবস্থা দেখানো হচ্ছে */}
+            <button onClick={handleAIEnhance} disabled={isEnhancing} style={{ padding: '5px 15px', background: '#9C27B0', color: 'white', border: 'none', borderRadius: 4 }}>
+              {isEnhancing ? '✨ Enhancing...' : t('ai_enhance')}
+            </button>
           </div>
         </div>
       ) : (
         <div>
           {post.content && <p style={{ whiteSpace: 'pre-wrap', marginBottom: 8 }}>{post.content}</p>}
-          <button onClick={handleFactCheck} style={{ background: 'none', border: '1px solid #0066cc', color: '#0066cc', padding: '4px 8px', borderRadius: 4, fontSize: 12, cursor: 'pointer', marginBottom: 8 }}>
-            {t('fact_check')}
+          
+          {/* Fact-Check বাটনে লোডিং অবস্থা দেখানো হচ্ছে */}
+          <button onClick={handleFactCheck} disabled={isFactChecking} style={{ background: 'none', border: '1px solid #0066cc', color: '#0066cc', padding: '4px 8px', borderRadius: 4, fontSize: 12, cursor: 'pointer', marginBottom: 8 }}>
+            {isFactChecking ? '🔍 Checking...' : t('fact_check')}
           </button>
+          
           {factCheckMessage && (
-            <div style={{ background: '#fff3cd', color: '#856404', padding: 10, borderRadius: 4, fontSize: 12, marginBottom: 10 }}>
+            <div style={{ background: '#fff3cd', color: '#856404', padding: 10, borderRadius: 4, fontSize: 12, marginBottom: 10, whiteSpace: 'pre-wrap' }}>
               {factCheckMessage}
             </div>
           )}
