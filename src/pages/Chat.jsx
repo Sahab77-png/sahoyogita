@@ -3,6 +3,33 @@ import { supabase } from '../lib/supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { useTranslation } from 'react-i18next'
 
+const chatStyles = `
+  .chat-container { display: flex; height: 100dvh; width: 100vw; background: #fff; overflow: hidden; }
+  .chat-sidebar { width: 100%; border-right: 1px solid #eee; display: flex; flex-direction: column; transition: transform 0.3s ease; }
+  .chat-main { width: 100%; display: flex; flex-direction: column; background: #e5ddd5; transition: transform 0.3s ease; }
+  .chat-header { padding: 15px; background: #0D47A1; color: white; display: flex; align-items: center; gap: 10px; z-index: 10; }
+  .chat-messages { flex: 1; padding: 15px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+  .chat-bubble { max-width: 80%; padding: 10px 14px; border-radius: 15px; font-size: 15px; line-height: 1.4; word-wrap: break-word; }
+  .chat-bubble-me { background: #dcf8c6; align-self: flex-end; border-bottom-right-radius: 2px; }
+  .chat-bubble-other { background: #fff; align-self: flex-start; border-bottom-left-radius: 2px; }
+  .chat-input-area { padding: 10px; background: #f0f0f0; display: flex; gap: 8px; align-items: center; }
+  .chat-input { flex: 1; padding: 12px 15px; border-radius: 20px; border: 1px solid #ccc; outline: none; font-size: 16px; }
+  .chat-send-btn { background: #0D47A1; color: white; border: none; border-radius: 50%; width: 45px; height: 45px; display: flex; justify-content: center; align-items: center; cursor: pointer; }
+  .mic-btn { background: #4CAF50; color: white; border: none; border-radius: 50%; width: 45px; height: 45px; display: flex; justify-content: center; align-items: center; cursor: pointer; font-size: 20px; }
+  .mic-btn.recording { background: red; animation: pulse 1s infinite; }
+  @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.1); } 100% { transform: scale(1); } }
+  
+  @media (min-width: 768px) {
+    .chat-sidebar { width: 35%; }
+    .chat-main { width: 65%; }
+    .hide-mobile { display: flex !important; }
+  }
+  @media (max-width: 767px) {
+    .sidebar-hidden { display: none !important; }
+    .main-hidden { display: none !important; }
+  }
+`;
+
 export default function Chat({ onClose }) {
   const { user } = useAuth()
   const { t } = useTranslation()
@@ -17,9 +44,12 @@ export default function Chat({ onClose }) {
   const [allUsers, setAllUsers] = useState([])
   const [userSearch, setUserSearch] = useState('')
 
+  // অডিঅ' ৰেকৰ্ডিং ষ্টেট
+  const [isRecording, setIsRecording] = useState(false)
+  const mediaRecorderRef = useRef(null)
+  const audioChunksRef = useRef([])
   const messagesEndRef = useRef(null)
 
-  // ১. চেট লিষ্ট লোড কৰা
   const fetchChats = async () => {
     setLoading(true)
     const { data, error } = await supabase
@@ -34,208 +64,230 @@ export default function Chat({ onClose }) {
     if (!error && data) {
        const formattedChats = await Promise.all(data.map(async (item) => {
           if (item.chats.is_group) return { ...item.chats, displayName: item.chats.name || 'Group Chat' }
-          
-          const { data: otherUser } = await supabase
-            .from('chat_participants')
-            .select('profiles(username, full_name)')
-            .eq('chat_id', item.chat_id)
-            .neq('user_id', user.id)
-            .single()
-            
-          return { 
-            ...item.chats, 
-            displayName: otherUser?.profiles?.full_name || otherUser?.profiles?.username || 'User Chat' 
-          } 
+          const { data: otherUser } = await supabase.from('chat_participants').select('profiles(username, full_name)').eq('chat_id', item.chat_id).neq('user_id', user.id).single()
+          return { ...item.chats, displayName: otherUser?.profiles?.full_name || otherUser?.profiles?.username || 'User Chat' } 
        }))
        setChats(formattedChats)
     }
     setLoading(false)
   }
 
-  useEffect(() => {
-    fetchChats()
-  }, [])
+  useEffect(() => { fetchChats() }, [])
 
-  // ২. গোটেই ইউজাৰছক লোড কৰা
   const loadAllUsers = async () => {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('id, username, full_name, avatar_url')
-      .neq('id', user.id)
-      .limit(50)
+    const { data, error } = await supabase.from('profiles').select('id, username, full_name, avatar_url').neq('id', user.id).limit(50)
     if (!error) setAllUsers(data)
   }
 
-  useEffect(() => {
-    if (showNewChatModal) loadAllUsers()
-  }, [showNewChatModal])
+  useEffect(() => { if (showNewChatModal) loadAllUsers() }, [showNewChatModal])
 
-  // ৩. নতুন চেট আৰম্ভ কৰা (সম্পূৰ্ণ ঠিক কৰা হৈছে)
   const startNewChat = async (targetUser) => {
     setShowNewChatModal(false)
-
-    // চেট আইডি ফ্ৰণ্টএণ্ডতে বনাই লোৱা হৈছে, যাতে RLS এ বাধা নিদিয়ে
     const newChatId = crypto.randomUUID();
-
-    // চেট ৰুম বনোৱা
-    const { error: chatError } = await supabase
-      .from('chats')
-      .insert({ id: newChatId, is_group: false })
-
-    if (chatError) {
-      console.error("Chat Error:", chatError);
-      alert("Error creating chat: " + chatError.message)
-      return
-    }
-
-    // দুয়োজন ইউজাৰক চেটত যোগ কৰা
-    const { error: participantError } = await supabase.from('chat_participants').insert([
-      { chat_id: newChatId, user_id: user.id },
-      { chat_id: newChatId, user_id: targetUser.id }
-    ])
-
-    if (participantError) {
-      console.error("Participant Error:", participantError);
-      alert("Error adding participants: " + participantError.message)
-      return
-    }
-
-    // চেট লিষ্ট ৰিফ্ৰেছ কৰি নতুন চেটটো খোলা
+    const { error: chatError } = await supabase.from('chats').insert({ id: newChatId, is_group: false })
+    if (chatError) { alert("Error: " + chatError.message); return }
+    await supabase.from('chat_participants').insert([{ chat_id: newChatId, user_id: user.id }, { chat_id: newChatId, user_id: targetUser.id }])
     await fetchChats()
     setSelectedChat({ id: newChatId, displayName: targetUser.full_name || targetUser.username })
   }
 
-  // ৪. মেছেজ লোড কৰা
   const fetchMessages = async (chatId) => {
-    const { data, error } = await supabase
-      .from('messages')
-      .select('*, profiles(username, avatar_url)')
-      .eq('chat_id', chatId)
-      .order('created_at', { ascending: true })
-    
+    const { data, error } = await supabase.from('messages').select('*, profiles(username, avatar_url)').eq('chat_id', chatId).order('created_at', { ascending: true })
     if (!error) setMessages(data)
     setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100)
   }
 
-  // ৫. ৰিয়েল-টাইম ছাবস্ক্ৰিপশন
   useEffect(() => {
     if (!selectedChat) return;
     fetchMessages(selectedChat.id)
-
     const channel = supabase.channel(`public:messages:chat_id=eq.${selectedChat.id}`)
-      .on('postgres_changes', { 
-        event: 'INSERT', 
-        schema: 'public', 
-        table: 'messages',
-        filter: `chat_id=eq.${selectedChat.id}`
-      }, payload => {
-        supabase.from('messages').select('*, profiles(username, avatar_url)').eq('id', payload.new.id).single()
-          .then(({ data }) => {
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `chat_id=eq.${selectedChat.id}` }, payload => {
+        supabase.from('messages').select('*, profiles(username, avatar_url)').eq('id', payload.new.id).single().then(({ data }) => {
              if (data) setMessages(prev => [...prev, data])
              setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100)
           })
-      })
-      .subscribe()
-
+      }).subscribe()
     return () => supabase.removeChannel(channel)
   }, [selectedChat])
 
-  // ৬. মেছেজ পঠিওৱা
   const sendMessage = async (e) => {
     e.preventDefault()
     if (!newMessage.trim() || !selectedChat) return
     const msg = newMessage.trim()
     setNewMessage('')
-    await supabase.from('messages').insert({
-      chat_id: selectedChat.id,
-      sender_id: user.id,
-      content: msg
-    })
+    const tempId = crypto.randomUUID()
+    setMessages(prev => [...prev, { id: tempId, chat_id: selectedChat.id, sender_id: user.id, content: msg, message_type: 'text', created_at: new Date().toISOString(), profiles: { username: user.user_metadata?.username || 'Me' } }])
+    setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 50)
+    
+    await supabase.from('messages').insert({ chat_id: selectedChat.id, sender_id: user.id, content: msg, message_type: 'text' })
+  }
+
+  // 🎙️ অডিঅ' ৰেকৰ্ডিং লজিক
+  const startRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      mediaRecorderRef.current = new MediaRecorder(stream)
+      audioChunksRef.current = []
+
+      mediaRecorderRef.current.ondataavailable = event => {
+        if (event.data.size > 0) audioChunksRef.current.push(event.data)
+      }
+
+      mediaRecorderRef.current.onstop = async () => {
+        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' })
+        stream.getTracks().forEach(track => track.stop()) // মাইক বন্ধ কৰা
+        await uploadVoiceNote(audioBlob)
+      }
+
+      mediaRecorderRef.current.start()
+      setIsRecording(true)
+    } catch (err) {
+      alert("Microphone access denied or not available.")
+      console.error(err)
+    }
+  }
+
+  const stopRecording = () => {
+    if (mediaRecorderRef.current && isRecording) {
+      mediaRecorderRef.current.stop()
+      setIsRecording(false)
+    }
+  }
+
+  const uploadVoiceNote = async (audioBlob) => {
+    if (!selectedChat) return
+    
+    // অস্থায়ী মেছেজ দেখুওৱা
+    const tempId = crypto.randomUUID()
+    setMessages(prev => [...prev, { id: tempId, chat_id: selectedChat.id, sender_id: user.id, content: 'Sending audio...', message_type: 'audio', created_at: new Date().toISOString(), profiles: { username: user.user_metadata?.username || 'Me' } }])
+
+    const fileName = `${user.id}/audio_${Date.now()}.webm`
+
+    try {
+      // ১. R2 লিংক লোৱা
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/generate-r2-upload-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}` },
+        body: JSON.stringify({ fileName, fileType: 'audio/webm' })
+      })
+      const { url, error } = await res.json()
+      if (error) throw new Error(error)
+
+      // ২. R2 লৈ আপলোড
+      await fetch(url, { method: 'PUT', body: audioBlob, headers: { 'Content-Type': 'audio/webm' } })
+
+      // ৩. ডাটাবেছত ছেভ
+      const mediaUrl = `${import.meta.env.VITE_R2_PUBLIC_URL}/${fileName}`
+      await supabase.from('messages').insert({
+        chat_id: selectedChat.id,
+        sender_id: user.id,
+        content: '🎤 Voice Note',
+        media_url: mediaUrl,
+        message_type: 'audio'
+      })
+    } catch (err) {
+      alert("Failed to upload voice note: " + err.message)
+      setMessages(prev => prev.filter(m => m.id !== tempId))
+    }
   }
 
   return (
-    <div style={{ display: 'flex', height: '100vh', maxWidth: 800, margin: '0 auto', background: '#fff', position: 'relative' }}>
-      
-      {/* বাওঁফালৰ চেট লিষ্ট */}
-      <div style={{ width: '35%', borderRight: '1px solid #eee', display: selectedChat ? 'none' : 'block' }}>
-         <div style={{ padding: 15, background: '#0D47A1', color: 'white', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <h3 style={{ margin: 0 }}>Chats</h3>
-            <div style={{ display: 'flex', gap: 10 }}>
-              <button onClick={() => setShowNewChatModal(true)} style={{ background: '#4CAF50', border: 'none', color: 'white', padding: '5px 10px', borderRadius: 4, cursor: 'pointer', fontWeight: 'bold' }}>+ New</button>
-              <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer' }}>Close</button>
-            </div>
-         </div>
-         {loading ? <p style={{ padding: 10 }}>Loading...</p> : chats.length === 0 ? <p style={{ padding: 10 }}>No chats yet. Click "+ New" to start.</p> : 
-           chats.map(chat => (
-             <div key={chat.id} onClick={() => setSelectedChat(chat)} style={{ padding: 15, borderBottom: '1px solid #eee', cursor: 'pointer', background: selectedChat?.id === chat.id ? '#f0f0f0' : 'transparent' }}>
-               <strong>{chat.displayName}</strong>
-             </div>
-           ))
-         }
-      </div>
+    <>
+      <style>{chatStyles}</style>
+      <div className="chat-container">
+        {/* চেট লিষ্ট */}
+        <div className={`chat-sidebar ${selectedChat ? 'sidebar-hidden' : ''}`}>
+           <div className="chat-header">
+              <h3 style={{ margin: 0, flex: 1 }}>Chats</h3>
+              <button onClick={() => setShowNewChatModal(true)} style={{ background: '#4CAF50', border: 'none', color: 'white', padding: '8px 12px', borderRadius: 4, cursor: 'pointer', fontWeight: 'bold', marginRight: 10 }}>+ New</button>
+              <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer', fontSize: 16 }}>Close</button>
+           </div>
+           <div style={{ flex: 1, overflowY: 'auto' }}>
+             {loading ? <p style={{ padding: 15, textAlign: 'center' }}>Loading...</p> : chats.length === 0 ? <p style={{ padding: 15, textAlign: 'center', color: '#666' }}>No chats yet.</p> : 
+               chats.map(chat => (
+                 <div key={chat.id} onClick={() => setSelectedChat(chat)} style={{ padding: 15, borderBottom: '1px solid #eee', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
+                   <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#4CAF50', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', marginRight: 15, fontWeight: 'bold' }}>{chat.displayName?.[0]?.toUpperCase()}</div>
+                   <strong style={{ fontSize: 16 }}>{chat.displayName}</strong>
+                 </div>
+               ))
+             }
+           </div>
+        </div>
 
-      {/* ডান দিকৰ চেট উইণ্ডো */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', display: selectedChat ? 'flex' : 'none' }}>
-         {!selectedChat ? (
-            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#999' }}>
-               Select a chat or start a new one
-            </div>
-         ) : (
-            <>
-               <div style={{ padding: 15, background: '#f5f5f5', borderBottom: '1px solid #ddd', display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <button onClick={() => setSelectedChat(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 20 }}>←</button>
-                  <strong>{selectedChat.displayName}</strong>
-               </div>
+        {/* মেইন চেট ৱিণ্ডো */}
+        <div className={`chat-main ${!selectedChat ? 'main-hidden' : ''}`}>
+           {!selectedChat ? (
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#999' }}>Select a chat</div>
+           ) : (
+              <>
+                 <div className="chat-header" style={{ background: '#075E54' }}>
+                    <button onClick={() => setSelectedChat(null)} style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer', fontSize: 24, marginRight: 10 }}>←</button>
+                    <strong style={{ fontSize: 18 }}>{selectedChat.displayName}</strong>
+                 </div>
 
-               <div style={{ flex: 1, padding: 15, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {messages.map(msg => {
-                    const isMe = msg.sender_id === user.id;
-                    return (
-                      <div key={msg.id} style={{ alignSelf: isMe ? 'flex-end' : 'flex-start', maxWidth: '70%' }}>
-                         <div style={{ background: isMe ? '#4CAF50' : '#f0f0f0', color: isMe ? 'white' : 'black', padding: '8px 12px', borderRadius: 12, borderBottomRightRadius: isMe ? 0 : 12, borderBottomLeftRadius: !isMe ? 0 : 12 }}>
-                           {msg.content}
-                         </div>
-                         <div style={{ fontSize: 10, color: '#999', textAlign: isMe ? 'right' : 'left', marginTop: 2 }}>
-                           {new Date(msg.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
-                         </div>
-                      </div>
-                    )
-                  })}
-                  <div ref={messagesEndRef} />
-               </div>
+                 <div className="chat-messages">
+                    {messages.map(msg => {
+                      const isMe = msg.sender_id === user.id;
+                      return (
+                        <div key={msg.id} className={`chat-bubble ${isMe ? 'chat-bubble-me' : 'chat-bubble-other'}`}>
+                           {msg.message_type === 'audio' && msg.media_url ? (
+                             <audio controls src={msg.media_url} style={{ width: '200px', height: 40 }} />
+                           ) : (
+                             <div style={{ fontSize: 15 }}>{msg.content}</div>
+                           )}
+                           <div style={{ fontSize: 10, color: '#888', textAlign: 'right', marginTop: 5 }}>
+                             {new Date(msg.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
+                           </div>
+                        </div>
+                      )
+                    })}
+                    <div ref={messagesEndRef} />
+                 </div>
 
-               <form onSubmit={sendMessage} style={{ padding: 15, borderTop: '1px solid #ddd', display: 'flex', gap: 10 }}>
-                  <input type="text" value={newMessage} onChange={(e) => setNewMessage(e.target.value)} placeholder="Type a message..." style={{ flex: 1, padding: 10, borderRadius: 20, border: '1px solid #ccc' }} />
-                  <button type="submit" style={{ background: '#0D47A1', color: 'white', border: 'none', borderRadius: 20, padding: '0 20px', cursor: 'pointer' }}>Send</button>
-               </form>
-            </>
-         )}
-      </div>
+                 {/* মেছেজ আৰু অডিঅ' ইনপুট */}
+                 <form onSubmit={sendMessage} className="chat-input-area">
+                    <input type="text" value={newMessage} onChange={(e) => setNewMessage(e.target.value)} placeholder="Message..." className="chat-input" />
+                    
+                    {newMessage.trim() ? (
+                      <button type="submit" className="chat-send-btn">➤</button>
+                    ) : (
+                      <button 
+                        type="button" 
+                        className={`mic-btn ${isRecording ? 'recording' : ''}`} 
+                        onClick={isRecording ? stopRecording : startRecording}
+                      >
+                        {isRecording ? '⏹️' : '🎤'}
+                      </button>
+                    )}
+                 </form>
+              </>
+           )}
+        </div>
 
-      {/* নতুন চেট বাছনি কৰাৰ মডেল */}
-      {showNewChatModal && (
-        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 }}>
-          <div style={{ background: 'white', width: '80%', maxWidth: 400, borderRadius: 8, padding: 20 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 15 }}>
-              <h3 style={{ margin: 0 }}>New Chat</h3>
-              <button onClick={() => setShowNewChatModal(false)} style={{ background: 'none', border: 'none', fontSize: 18, cursor: 'pointer' }}>X</button>
-            </div>
-            <input type="text" placeholder="Search users..." value={userSearch} onChange={(e) => setUserSearch(e.target.value)} style={{ width: '100%', padding: 10, marginBottom: 10, borderRadius: 4, border: '1px solid #ccc' }} />
-            
-            <div style={{ maxHeight: 300, overflowY: 'auto' }}>
-              {allUsers.filter(u => u.username?.toLowerCase().includes(userSearch.toLowerCase()) || u.full_name?.toLowerCase().includes(userSearch.toLowerCase())).map(u => (
-                <div key={u.id} onClick={() => startNewChat(u)} style={{ padding: 10, borderBottom: '1px solid #eee', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 10 }}>
-                  {u.avatar_url ? <img src={u.avatar_url} style={{ width: 30, height: 30, borderRadius: '50%' }} /> : <div style={{ width: 30, height: 30, borderRadius: '50%', background: '#4CAF50', color: 'white', textAlign: 'center', lineHeight: '30px' }}>{u.username?.[0]?.toUpperCase()}</div>}
-                  <div>
-                    <div style={{ fontWeight: 'bold' }}>{u.full_name || u.username}</div>
-                    <div style={{ fontSize: 12, color: '#666' }}>@{u.username}</div>
+        {/* নতুন চেট মডেল */}
+        {showNewChatModal && (
+          <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 }}>
+            <div style={{ background: 'white', width: '90%', maxWidth: 400, borderRadius: 10, padding: 20, maxHeight: '80vh', display: 'flex', flexDirection: 'column' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 15 }}>
+                <h3 style={{ margin: 0 }}>New Chat</h3>
+                <button onClick={() => setShowNewChatModal(false)} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer' }}>X</button>
+              </div>
+              <input type="text" placeholder="Search users..." value={userSearch} onChange={(e) => setUserSearch(e.target.value)} style={{ width: '100%', padding: 12, marginBottom: 15, borderRadius: 8, border: '1px solid #ccc', fontSize: 16 }} />
+              <div style={{ flex: 1, overflowY: 'auto' }}>
+                {allUsers.filter(u => u.username?.toLowerCase().includes(userSearch.toLowerCase()) || u.full_name?.toLowerCase().includes(userSearch.toLowerCase())).map(u => (
+                  <div key={u.id} onClick={() => startNewChat(u)} style={{ padding: 12, borderBottom: '1px solid #eee', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12 }}>
+                    {u.avatar_url ? <img src={u.avatar_url} style={{ width: 40, height: 40, borderRadius: '50%' }} /> : <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#4CAF50', color: 'white', textAlign: 'center', lineHeight: '40px', fontSize: 18, fontWeight: 'bold' }}>{u.username?.[0]?.toUpperCase()}</div>}
+                    <div>
+                      <div style={{ fontWeight: 'bold', fontSize: 16 }}>{u.full_name || u.username}</div>
+                      <div style={{ fontSize: 14, color: '#666' }}>@{u.username}</div>
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           </div>
-        </div>
-      )}
-    </div>
+        )}
+      </div>
+    </>
   )
 }
