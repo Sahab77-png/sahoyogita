@@ -13,14 +13,13 @@ export default function Chat({ onClose }) {
   const [newMessage, setNewMessage] = useState('')
   const [loading, setLoading] = useState(true)
   
-  // নতুন ষ্টেট: নতুন চেট বনোৱাৰ বাবে
   const [showNewChatModal, setShowNewChatModal] = useState(false)
   const [allUsers, setAllUsers] = useState([])
   const [userSearch, setUserSearch] = useState('')
 
   const messagesEndRef = useRef(null)
 
-  // ১. চেট লিষ্ট লোড কৰা (গোটেই নিজৰ চেটবোৰ)
+  // ১. চেট লিষ্ট লোড কৰা
   const fetchChats = async () => {
     setLoading(true)
     const { data, error } = await supabase
@@ -33,11 +32,9 @@ export default function Chat({ onClose }) {
       .eq('user_id', user.id)
 
     if (!error && data) {
-       // ফৰ্মেট কৰা: ১-অন-১ চেট হলে আন ইউজাৰৰ নাম লোৱা
        const formattedChats = await Promise.all(data.map(async (item) => {
           if (item.chats.is_group) return { ...item.chats, displayName: item.chats.name || 'Group Chat' }
           
-          // ১-অন-১ চেটত আনজনক বিচৰা
           const { data: otherUser } = await supabase
             .from('chat_participants')
             .select('profiles(username, full_name)')
@@ -59,12 +56,12 @@ export default function Chat({ onClose }) {
     fetchChats()
   }, [])
 
-  // ২. নতুন চেট বনোৱাৰ বাবে গোটেই ইউজাৰছক লোড কৰা
+  // ২. গোটেই ইউজাৰছক লোড কৰা
   const loadAllUsers = async () => {
     const { data, error } = await supabase
       .from('profiles')
       .select('id, username, full_name, avatar_url')
-      .neq('id', user.id) // নিজৰ নাম বাদ দিয়া
+      .neq('id', user.id)
       .limit(50)
     if (!error) setAllUsers(data)
   }
@@ -73,43 +70,39 @@ export default function Chat({ onClose }) {
     if (showNewChatModal) loadAllUsers()
   }, [showNewChatModal])
 
-  // ৩. নতুন চেট আৰম্ভ কৰা (১-অন-১)
+  // ৩. নতুন চেট আৰম্ভ কৰা (সম্পূৰ্ণ ঠিক কৰা হৈছে)
   const startNewChat = async (targetUser) => {
     setShowNewChatModal(false)
 
-    // চেক কৰা যে আগতে এই ২ জনৰ মাজত চেট আছে নেকি
-    const { data: existingChats } = await supabase
-      .from('chat_participants')
-      .select('chat_id, chats!inner(is_group)')
-      .eq('user_id', user.id)
-      .eq('chats.is_group', false)
+    // চেট আইডি ফ্ৰণ্টএণ্ডতে বনাই লোৱা হৈছে, যাতে RLS এ বাধা নিদিয়ে
+    const newChatId = crypto.randomUUID();
 
-    if (existingChats) {
-       // যদি থাকে, তেন্তে সেইটো চেট খোলা (আপাতত সহজলভ্য কৰিবলৈ আপুনি নিজে মেনেজ কৰিব পাৰে, বা নতুনকৈ বনাব পাৰে)
-       // সহজ ৰাখিবলৈ আমি যদি আগৰ চেট নাপায় তেন্তে নতুন বনাম
-    }
-
-    // নতুন চেট ৰুম বনোৱা
-    const { data: newChat, error: chatError } = await supabase
+    // চেট ৰুম বনোৱা
+    const { error: chatError } = await supabase
       .from('chats')
-      .insert({ is_group: false })
-      .select()
-      .single()
+      .insert({ id: newChatId, is_group: false })
 
     if (chatError) {
-      alert("Error creating chat")
+      console.error("Chat Error:", chatError);
+      alert("Error creating chat: " + chatError.message)
       return
     }
 
     // দুয়োজন ইউজাৰক চেটত যোগ কৰা
-    await supabase.from('chat_participants').insert([
-      { chat_id: newChat.id, user_id: user.id },
-      { chat_id: newChat.id, user_id: targetUser.id }
+    const { error: participantError } = await supabase.from('chat_participants').insert([
+      { chat_id: newChatId, user_id: user.id },
+      { chat_id: newChatId, user_id: targetUser.id }
     ])
+
+    if (participantError) {
+      console.error("Participant Error:", participantError);
+      alert("Error adding participants: " + participantError.message)
+      return
+    }
 
     // চেট লিষ্ট ৰিফ্ৰেছ কৰি নতুন চেটটো খোলা
     await fetchChats()
-    setSelectedChat({ ...newChat, displayName: targetUser.full_name || targetUser.username })
+    setSelectedChat({ id: newChatId, displayName: targetUser.full_name || targetUser.username })
   }
 
   // ৪. মেছেজ লোড কৰা
@@ -124,7 +117,7 @@ export default function Chat({ onClose }) {
     setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100)
   }
 
-  // ৫. ৰিয়েল-টাইম ছাবস্ক্ৰিপশন (লাইভ মেছেজ)
+  // ৫. ৰিয়েল-টাইম ছাবস্ক্ৰিপশন
   useEffect(() => {
     if (!selectedChat) return;
     fetchMessages(selectedChat.id)
@@ -164,11 +157,10 @@ export default function Chat({ onClose }) {
     <div style={{ display: 'flex', height: '100vh', maxWidth: 800, margin: '0 auto', background: '#fff', position: 'relative' }}>
       
       {/* বাওঁফালৰ চেট লিষ্ট */}
-      <div style={{ width: '35%', borderRight: '1px solid #eee', display: selectedChat ? 'none' : 'block', md: { display: 'block' } }}>
+      <div style={{ width: '35%', borderRight: '1px solid #eee', display: selectedChat ? 'none' : 'block' }}>
          <div style={{ padding: 15, background: '#0D47A1', color: 'white', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <h3 style={{ margin: 0 }}>Chats</h3>
             <div style={{ display: 'flex', gap: 10 }}>
-              {/* নতুন: New Chat বুটাম */}
               <button onClick={() => setShowNewChatModal(true)} style={{ background: '#4CAF50', border: 'none', color: 'white', padding: '5px 10px', borderRadius: 4, cursor: 'pointer', fontWeight: 'bold' }}>+ New</button>
               <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer' }}>Close</button>
             </div>
@@ -183,7 +175,7 @@ export default function Chat({ onClose }) {
       </div>
 
       {/* ডান দিকৰ চেট উইণ্ডো */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', display: selectedChat ? 'flex' : 'none', md: { display: 'flex' } }}>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', display: selectedChat ? 'flex' : 'none' }}>
          {!selectedChat ? (
             <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#999' }}>
                Select a chat or start a new one
@@ -191,7 +183,7 @@ export default function Chat({ onClose }) {
          ) : (
             <>
                <div style={{ padding: 15, background: '#f5f5f5', borderBottom: '1px solid #ddd', display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <button onClick={() => setSelectedChat(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'md:none', fontSize: 20 }}>←</button>
+                  <button onClick={() => setSelectedChat(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 20 }}>←</button>
                   <strong>{selectedChat.displayName}</strong>
                </div>
 
@@ -220,7 +212,7 @@ export default function Chat({ onClose }) {
          )}
       </div>
 
-      {/* নতুন চেট বাছনি কৰাৰ মডেল (Modal) */}
+      {/* নতুন চেট বাছনি কৰাৰ মডেল */}
       {showNewChatModal && (
         <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 }}>
           <div style={{ background: 'white', width: '80%', maxWidth: 400, borderRadius: 8, padding: 20 }}>
