@@ -33,14 +33,32 @@ export default function Profile({ onClose }) {
     setLoading(false)
   }
 
-  // AI Enhance Placeholder
-  const handleAIEnhance = () => {
+  // নতুন: প্ৰকৃত AI Bio Enhance ৰ লজিক (Gemini API)
+  const handleAIEnhance = async () => {
     if (!bio.trim()) return;
     setIsEnhancing(true);
-    setTimeout(() => {
-      alert("✨ AI Bio Enhancement feature coming soon with Gemini API!");
-      setIsEnhancing(false);
-    }, 1500);
+    try {
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/gemini-enhance`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`
+        },
+        body: JSON.stringify({
+          prompt: `Improve the following user bio for a social media profile. Make it sound professional, engaging, and natural in the same language. Return ONLY the improved bio text, nothing else: "${bio}"`
+        })
+      });
+      const data = await res.json();
+      if (data.result) {
+        setBio(data.result.trim());
+      } else {
+        alert(data.error || "Failed to enhance bio.");
+      }
+    } catch (err) {
+      console.error(err);
+      alert("Error connecting to AI server.");
+    }
+    setIsEnhancing(false);
   }
 
   const handleUpdate = async (e) => {
@@ -138,16 +156,28 @@ export default function Profile({ onClose }) {
             rows={3}
             style={{ width: '100%', padding: 10, fontSize: 16, borderRadius: 4, border: '1px solid #ccc', marginTop: 5 }}
           />
+          
+          {/* নতুন: AI Bio Enhance বুটাম */}
           <button 
             type="button" 
             onClick={handleAIEnhance} 
-            disabled={isEnhancing || uploading}
-            style={{ marginTop: 8, padding: '6px 12px', background: '#9C27B0', color: 'white', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}
+            disabled={isEnhancing || uploading || !bio.trim()}
+            style={{ 
+              marginTop: 8, 
+              padding: '6px 12px', 
+              background: '#9C27B0', 
+              color: 'white', 
+              border: 'none', 
+              borderRadius: 4, 
+              cursor: (!bio.trim() || isEnhancing || uploading) ? 'not-allowed' : 'pointer', 
+              fontSize: 12,
+              opacity: (!bio.trim() || isEnhancing || uploading) ? 0.6 : 1
+            }}
           >
             {isEnhancing ? 'Enhancing...' : '✨ AI Enhance Bio'}
           </button>
         </div>
-        <button type="submit" disabled={uploading} style={{ padding: 12, background: '#4CAF50', color: 'white', border: 'none', borderRadius: 4, cursor: 'pointer', marginTop: 10 }}>
+        <button type="submit" disabled={uploading || isEnhancing} style={{ padding: 12, background: '#4CAF50', color: 'white', border: 'none', borderRadius: 4, cursor: 'pointer', marginTop: 10 }}>
           {uploading ? t('saving') : t('save_profile')}
         </button>
       </form>
