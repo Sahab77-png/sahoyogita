@@ -8,7 +8,8 @@ import { useTranslation } from 'react-i18next'
 
 const POSTS_PER_PAGE = 10;
 
-export default function Feed({ onOpenProfile }) { 
+// নতুন: onOpenChat প্ৰপ যোগ কৰা হৈছে
+export default function Feed({ onOpenProfile, onOpenChat }) { 
   const { user, signOut } = useAuth()
   const { t } = useTranslation()
   
@@ -17,7 +18,6 @@ export default function Feed({ onOpenProfile }) {
   const [hasMore, setHasMore] = useState(true)
   const [page, setPage] = useState(0)
   
-  // Infinite Scroll ৰ বাবে observer
   const observer = useRef()
 
   const fetchPosts = async (currentPage) => {
@@ -33,7 +33,6 @@ export default function Feed({ onOpenProfile }) {
 
     if (!error) {
       if (data.length < POSTS_PER_PAGE) setHasMore(false);
-      // পুৰণি পোষ্টৰ সৈতে নতুন পোষ্ট মিলাই দিয়া
       setPosts(prev => currentPage === 0 ? data : [...prev, ...data])
     }
     setLoading(false)
@@ -43,7 +42,6 @@ export default function Feed({ onOpenProfile }) {
     fetchPosts(0)
   }, [])
 
-  // Infinite Scroll ৰ বাবে লাষ্ট Element টো চোৱা
   const lastPostElementRef = useCallback(node => {
     if (loading) return
     if (observer.current) observer.current.disconnect()
@@ -59,7 +57,6 @@ export default function Feed({ onOpenProfile }) {
     if (page > 0) fetchPosts(page)
   }, [page])
 
-  // নতুন পোষ্ট কৰাৰ পিছত ফীড ৰিফ্ৰেছ কৰিবলৈ
   const handleNewPost = () => {
     setPage(0);
     setHasMore(true);
@@ -73,10 +70,17 @@ export default function Feed({ onOpenProfile }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
         <h1>Sahoyogita</h1>
         <div style={{ display: 'flex', gap: 10 }}>
+          
+          {/* নতুন: চেট বুটাম */}
+          <button onClick={onOpenChat} style={{ padding: '8px 16px', cursor: 'pointer', background: '#1976D2', color: 'white', border: 'none', borderRadius: 4 }}>
+            💬 {t('chat', 'Chats')}
+          </button>
+
           <button onClick={onOpenProfile} style={{ padding: '8px 16px', cursor: 'pointer', background: '#0066cc', color: 'white', border: 'none', borderRadius: 4 }}>
             {t('my_profile')}
           </button>
-          <button onClick={signOut} style={{ padding: '8px 16px', cursor: 'pointer' }}>
+          
+          <button onClick={signOut} style={{ padding: '8px 16px', cursor: 'pointer', background: '#f0f0f0', border: '1px solid #ccc', borderRadius: 4 }}>
             {t('logout')}
           </button>
         </div>
@@ -91,7 +95,6 @@ export default function Feed({ onOpenProfile }) {
       ) : (
         posts.map((post, index) => {
           if (posts.length === index + 1) {
-            // লাষ্ট পোষ্টত ref দিয়া হৈছে Infinite Scroll ৰ বাবে
             return (
               <div key={post.id} ref={lastPostElementRef}>
                 <PostCard post={post} onUpdate={handleNewPost} currentUser={user} />
@@ -109,7 +112,6 @@ export default function Feed({ onOpenProfile }) {
         })
       )}
       
-      {/* লোডিং ইণ্ডিকেটৰ (তললৈ স্ক্ৰল কৰোঁতে) */}
       {loading && posts.length > 0 && <p style={{ textAlign: 'center' }}>{t('loading')}...</p>}
       {!hasMore && posts.length > 0 && <p style={{ textAlign: 'center', color: '#888' }}>End of feed</p>}
     </div>
