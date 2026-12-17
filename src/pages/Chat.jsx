@@ -17,12 +17,13 @@ const chatStyles = `
   .chat-send-btn { background: #0D47A1; color: white; border: none; border-radius: 50%; width: 45px; height: 45px; display: flex; justify-content: center; align-items: center; cursor: pointer; }
   .mic-btn { background: #4CAF50; color: white; border: none; border-radius: 50%; width: 45px; height: 45px; display: flex; justify-content: center; align-items: center; cursor: pointer; font-size: 20px; }
   .mic-btn.recording { background: red; animation: pulse 1s infinite; }
+  .file-btn { background: #607D8B; color: white; border: none; border-radius: 50%; width: 45px; height: 45px; display: flex; justify-content: center; align-items: center; cursor: pointer; font-size: 20px; }
+  .file-btn:disabled, .mic-btn:disabled, .chat-send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
   @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.1); } 100% { transform: scale(1); } }
   
   @media (min-width: 768px) {
     .chat-sidebar { width: 35%; }
     .chat-main { width: 65%; }
-    .hide-mobile { display: flex !important; }
   }
   @media (max-width: 767px) {
     .sidebar-hidden { display: none !important; }
@@ -44,11 +45,18 @@ export default function Chat({ onClose }) {
   const [allUsers, setAllUsers] = useState([])
   const [userSearch, setUserSearch] = useState('')
 
-  // অডিঅ' ৰেকৰ্ডিং ষ্টেট
   const [isRecording, setIsRecording] = useState(false)
   const mediaRecorderRef = useRef(null)
   const audioChunksRef = useRef([])
+  
+  const [uploadingFile, setUploadingFile] = useState(false)
+  const fileInputRef = useRef(null)
+  
   const messagesEndRef = useRef(null)
+
+  const scrollToBottom = () => {
+    setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100)
+  }
 
   const fetchChats = async () => {
     setLoading(true)
@@ -64,8 +72,16 @@ export default function Chat({ onClose }) {
     if (!error && data) {
        const formattedChats = await Promise.all(data.map(async (item) => {
           if (item.chats.is_group) return { ...item.chats, displayName: item.chats.name || 'Group Chat' }
-          const { data: otherUser } = await supabase.from('chat_participants').select('profiles(username, full_name)').eq('chat_id', item.chat_id).neq('user_id', user.id).single()
-          return { ...item.chats, displayName: otherUser?.profiles?.full_name || otherUser?.profiles?.username || 'User Chat' } 
+          const { data: otherUser } = await supabase
+            .from('chat_participants')
+            .select('profiles(username, full_name)')
+            .eq('chat_id', item.chat_id)
+            .neq('user_id', user.id)
+            .single()
+          return { 
+            ...item.chats, 
+            displayName: otherUser?.profiles?.full_name || otherUser?.profiles?.username || 'User Chat' 
+          } 
        }))
        setChats(formattedChats)
     }
@@ -75,7 +91,11 @@ export default function Chat({ onClose }) {
   useEffect(() => { fetchChats() }, [])
 
   const loadAllUsers = async () => {
-    const { data, error } = await supabase.from('profiles').select('id, username, full_name, avatar_url').neq('id', user.id).limit(50)
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('id, username, full_name, avatar_url')
+      .neq('id', user.id)
+      .limit(50)
     if (!error) setAllUsers(data)
   }
 
@@ -83,31 +103,82 @@ export default function Chat({ onClose }) {
 
   const startNewChat = async (targetUser) => {
     setShowNewChatModal(false)
-    const newChatId = crypto.randomUUID();
+    const newChatId = crypto.randomUUID()
     const { error: chatError } = await supabase.from('chats').insert({ id: newChatId, is_group: false })
     if (chatError) { alert("Error: " + chatError.message); return }
-    await supabase.from('chat_participants').insert([{ chat_id: newChatId, user_id: user.id }, { chat_id: newChatId, user_id: targetUser.id }])
+    
+    const { error: partError } = await supabase.from('chat_participants').insert([
+      { chat_id: newChatId, user_id: user.id }, 
+      { chat_id: newChatId, user_id: targetUser.id }
+    ])
+    if (partError) { alert("Error: " + partError.message); return }
+    
     await fetchChats()
     setSelectedChat({ id: newChatId, displayName: targetUser.full_name || targetUser.username })
   }
 
   const fetchMessages = async (chatId) => {
-    const { data, error } = await supabase.from('messages').select('*, profiles(username, avatar_url)').eq('chat_id', chatId).order('created_at', { ascending: true })
-    if (!error) setMessages(data)
-    setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100)
+    const { data, error } = await supabase
+      .from('messages')
+      .select('*, profiles(username, avatar_url)')
+      .eq('chat_id', chatId)
+      .order('created_at', { ascending: true })
+    if (!error && data) {
+      setMessages(data)
+      scrollToBottom()
+    }
   }
 
+  // ৰিয়েল-টাইম ছাবস্ক্ৰিপশন + Polling Fallback
   useEffect(() => {
     if (!selectedChat) return;
     fetchMessages(selectedChat.id)
-    const channel = supabase.channel(`public:messages:chat_id=eq.${selectedChat.id}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `chat_id=eq.${selectedChat.id}` }, payload => {
-        supabase.from('messages').select('*, profiles(username, avatar_url)').eq('id', payload.new.id).single().then(({ data }) => {
-             if (data) setMessages(prev => [...prev, data])
-             setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100)
-          })
-      }).subscribe()
-    return () => supabase.removeChannel(channel)
+
+    // ১. Realtime Subscription (সৰল চেনেল নাম)
+    const channel = supabase.channel(`chat_${selectedChat.id}`)
+      .on('postgres_changes', 
+        { event: 'INSERT', schema: 'public', table: 'messages', filter: `chat_id=eq.${selectedChat.id}` }, 
+        payload => {
+          supabase.from('messages')
+            .select('*, profiles(username, avatar_url)')
+            .eq('id', payload.new.id)
+            .single()
+            .then(({ data }) => {
+              if (data) {
+                setMessages(prev => {
+                  if (prev.some(m => m.id === data.id)) return prev
+                  return [...prev, data]
+                })
+                scrollToBottom()
+              }
+            })
+        })
+      .subscribe((status) => {
+        console.log("Realtime status:", status)
+      })
+
+    // ২. Polling Fallback (প্ৰতি ৩ ছেকেণ্ডত)
+    const pollInterval = setInterval(async () => {
+      const { data } = await supabase
+        .from('messages')
+        .select('*, profiles(username, avatar_url)')
+        .eq('chat_id', selectedChat.id)
+        .order('created_at', { ascending: true })
+      if (data) {
+        setMessages(prev => {
+          if (data.length !== prev.length) {
+            scrollToBottom()
+            return data
+          }
+          return prev
+        })
+      }
+    }, 3000)
+
+    return () => {
+      supabase.removeChannel(channel)
+      clearInterval(pollInterval)
+    }
   }, [selectedChat])
 
   const sendMessage = async (e) => {
@@ -116,17 +187,41 @@ export default function Chat({ onClose }) {
     const msg = newMessage.trim()
     setNewMessage('')
     const tempId = crypto.randomUUID()
-    setMessages(prev => [...prev, { id: tempId, chat_id: selectedChat.id, sender_id: user.id, content: msg, message_type: 'text', created_at: new Date().toISOString(), profiles: { username: user.user_metadata?.username || 'Me' } }])
-    setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 50)
     
-    await supabase.from('messages').insert({ chat_id: selectedChat.id, sender_id: user.id, content: msg, message_type: 'text' })
+    setMessages(prev => [...prev, { 
+      id: tempId, chat_id: selectedChat.id, sender_id: user.id, 
+      content: msg, message_type: 'text', 
+      created_at: new Date().toISOString(), 
+      profiles: { username: user.user_metadata?.username || 'Me' } 
+    }])
+    scrollToBottom()
+    
+    const { error } = await supabase.from('messages').insert({
+      chat_id: selectedChat.id,
+      sender_id: user.id,
+      content: msg,
+      message_type: 'text'
+    })
+    
+    if (error) {
+      alert("মেছেজ পঠিয়াবলৈ বিফল: " + error.message)
+      setMessages(prev => prev.filter(m => m.id !== tempId))
+    }
   }
 
-  // 🎙️ অডিঅ' ৰেকৰ্ডিং লজিক
+  // 🎙️ অডিঅ' ৰেকৰ্ডিং (Dynamic MIME)
   const startRecording = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      mediaRecorderRef.current = new MediaRecorder(stream)
+      
+      const preferredType = MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : (MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '')
+      
+      mediaRecorderRef.current = preferredType
+        ? new MediaRecorder(stream, { mimeType: preferredType })
+        : new MediaRecorder(stream)
+        
       audioChunksRef.current = []
 
       mediaRecorderRef.current.ondataavailable = event => {
@@ -134,15 +229,22 @@ export default function Chat({ onClose }) {
       }
 
       mediaRecorderRef.current.onstop = async () => {
-        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' })
-        stream.getTracks().forEach(track => track.stop()) // মাইক বন্ধ কৰা
-        await uploadVoiceNote(audioBlob)
+        const mimeType = mediaRecorderRef.current.mimeType || 'audio/webm'
+        const ext = mimeType.includes('mp4') ? 'mp4' : 'webm'
+        const audioBlob = new Blob(audioChunksRef.current, { type: mimeType })
+        stream.getTracks().forEach(track => track.stop())
+        
+        if (audioBlob.size < 1000) {
+          alert("ৰেকৰ্ডিং অতি সৰু হৈছে। পুনৰ চেষ্টা কৰক।")
+          return
+        }
+        await uploadVoiceNote(audioBlob, mimeType, ext)
       }
 
       mediaRecorderRef.current.start()
       setIsRecording(true)
     } catch (err) {
-      alert("Microphone access denied or not available.")
+      alert("মাইক্ৰ'ফোন অনুমতি নাই বা উপলব্ধ নহয়।")
       console.error(err)
     }
   }
@@ -154,40 +256,121 @@ export default function Chat({ onClose }) {
     }
   }
 
-  const uploadVoiceNote = async (audioBlob) => {
+  const uploadVoiceNote = async (audioBlob, mimeType, ext) => {
     if (!selectedChat) return
     
-    // অস্থায়ী মেছেজ দেখুওৱা
     const tempId = crypto.randomUUID()
-    setMessages(prev => [...prev, { id: tempId, chat_id: selectedChat.id, sender_id: user.id, content: 'Sending audio...', message_type: 'audio', created_at: new Date().toISOString(), profiles: { username: user.user_metadata?.username || 'Me' } }])
+    setMessages(prev => [...prev, { 
+      id: tempId, chat_id: selectedChat.id, sender_id: user.id, 
+      content: 'Sending audio...', message_type: 'audio', 
+      created_at: new Date().toISOString(), 
+      profiles: { username: user.user_metadata?.username || 'Me' } 
+    }])
+    scrollToBottom()
 
-    const fileName = `${user.id}/audio_${Date.now()}.webm`
+    const fileName = `${user.id}/chat_audio_${Date.now()}.${ext}`
 
     try {
-      // ১. R2 লিংক লোৱা
       const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/generate-r2-upload-url`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}` },
-        body: JSON.stringify({ fileName, fileType: 'audio/webm' })
+        body: JSON.stringify({ fileName, fileType: mimeType })
       })
       const { url, error } = await res.json()
       if (error) throw new Error(error)
 
-      // ২. R2 লৈ আপলোড
-      await fetch(url, { method: 'PUT', body: audioBlob, headers: { 'Content-Type': 'audio/webm' } })
+      const uploadRes = await fetch(url, {
+        method: 'PUT',
+        body: audioBlob,
+        headers: { 'Content-Type': mimeType }
+      })
+      if (!uploadRes.ok) throw new Error('Upload failed')
 
-      // ৩. ডাটাবেছত ছেভ
       const mediaUrl = `${import.meta.env.VITE_R2_PUBLIC_URL}/${fileName}`
-      await supabase.from('messages').insert({
+      
+      const { error: dbError } = await supabase.from('messages').insert({
         chat_id: selectedChat.id,
         sender_id: user.id,
         content: '🎤 Voice Note',
         media_url: mediaUrl,
         message_type: 'audio'
       })
-    } catch (err) {
-      alert("Failed to upload voice note: " + err.message)
+      if (dbError) throw new Error(dbError.message)
+      
       setMessages(prev => prev.filter(m => m.id !== tempId))
+      await fetchMessages(selectedChat.id)
+    } catch (err) {
+      alert("ভইচ নোট পঠিয়াবলৈ বিফল: " + err.message)
+      setMessages(prev => prev.filter(m => m.id !== tempId))
+    }
+  }
+
+  // 📎 ফাইল (ফটো/ডকুমেন্ট) শ্বেয়াৰ
+  const handleFileSelect = async (e) => {
+    const file = e.target.files[0]
+    if (!file || !selectedChat) return
+
+    const maxSize = 10 * 1024 * 1024
+    if (file.size > maxSize) {
+      alert("ফাইল ১০ MB ৰ ভিতৰত হ'ব লাগিব।")
+      e.target.value = null
+      return
+    }
+
+    setUploadingFile(true)
+    const tempId = crypto.randomUUID()
+    
+    const ext = (file.name.split('.').pop() || '').toLowerCase()
+    let messageType = 'document'
+    if (file.type.startsWith('image/') || ['jpg','jpeg','png','webp','gif'].includes(ext)) messageType = 'image'
+    else if (file.type.startsWith('audio/') || ['mp3','wav','ogg','m4a'].includes(ext)) messageType = 'audio'
+    else if (file.type.startsWith('video/') || ['mp4','webm','mov'].includes(ext)) messageType = 'video'
+
+    setMessages(prev => [...prev, { 
+      id: tempId, chat_id: selectedChat.id, sender_id: user.id, 
+      content: `📎 ${file.name}`, message_type: messageType, 
+      created_at: new Date().toISOString(), 
+      profiles: { username: user.user_metadata?.username || 'Me' } 
+    }])
+    scrollToBottom()
+
+    try {
+      const fileName = `${user.id}/chat_file_${Date.now()}.${ext || 'bin'}`
+      
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/generate-r2-upload-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}` },
+        body: JSON.stringify({ fileName, fileType: file.type || 'application/octet-stream' })
+      })
+      const { url, error } = await res.json()
+      if (error) throw new Error(error)
+
+      const uploadRes = await fetch(url, {
+        method: 'PUT',
+        body: file,
+        headers: { 'Content-Type': file.type || 'application/octet-stream' }
+      })
+      if (!uploadRes.ok) throw new Error('Upload failed')
+
+      const mediaUrl = `${import.meta.env.VITE_R2_PUBLIC_URL}/${fileName}`
+      
+      const { error: dbError } = await supabase.from('messages').insert({
+        chat_id: selectedChat.id,
+        sender_id: user.id,
+        content: file.name,
+        media_url: mediaUrl,
+        message_type: messageType
+      })
+      if (dbError) throw new Error(dbError.message)
+      
+      setMessages(prev => prev.filter(m => m.id !== tempId))
+      await fetchMessages(selectedChat.id)
+    } catch (err) {
+      alert("ফাইল পঠিয়াবলৈ বিফল: " + err.message)
+      setMessages(prev => prev.filter(m => m.id !== tempId))
+    } finally {
+      setUploadingFile(false)
+      e.target.value = null
     }
   }
 
@@ -231,7 +414,23 @@ export default function Chat({ onClose }) {
                       return (
                         <div key={msg.id} className={`chat-bubble ${isMe ? 'chat-bubble-me' : 'chat-bubble-other'}`}>
                            {msg.message_type === 'audio' && msg.media_url ? (
-                             <audio controls src={msg.media_url} style={{ width: '200px', height: 40 }} />
+                             <audio controls src={msg.media_url} style={{ width: '220px', height: 40 }} preload="none" />
+                           ) : msg.message_type === 'image' && msg.media_url ? (
+                             <img 
+                              src={msg.media_url} 
+                              alt={msg.content} 
+                              style={{ maxWidth: '220px', borderRadius: 8, display: 'block' }}
+                              onError={(e) => { e.target.style.display = 'none' }}
+                            />
+                           ) : (msg.message_type === 'document' || msg.message_type === 'video') && msg.media_url ? (
+                             <a 
+                              href={msg.media_url} 
+                              target="_blank" 
+                              rel="noopener noreferrer"
+                              style={{ color: '#0066cc', textDecoration: 'underline', wordBreak: 'break-all' }}
+                             >
+                               📄 {msg.content}
+                             </a>
                            ) : (
                              <div style={{ fontSize: 15 }}>{msg.content}</div>
                            )}
@@ -244,17 +443,42 @@ export default function Chat({ onClose }) {
                     <div ref={messagesEndRef} />
                  </div>
 
-                 {/* মেছেজ আৰু অডিঅ' ইনপুট */}
+                 {/* মেছেজ, অডিঅ' আৰু ফাইল ইনপুট */}
                  <form onSubmit={sendMessage} className="chat-input-area">
-                    <input type="text" value={newMessage} onChange={(e) => setNewMessage(e.target.value)} placeholder="Message..." className="chat-input" />
+                    <input 
+                      type="file" 
+                      ref={fileInputRef}
+                      onChange={handleFileSelect}
+                      accept="image/*,audio/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv"
+                      style={{ display: 'none' }}
+                    />
+                    
+                    <button 
+                      type="button" 
+                      className="file-btn"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={uploadingFile || isRecording}
+                    >
+                      {uploadingFile ? '⏳' : '📎'}
+                    </button>
+
+                    <input 
+                      type="text" 
+                      value={newMessage} 
+                      onChange={(e) => setNewMessage(e.target.value)} 
+                      placeholder="Message..." 
+                      className="chat-input"
+                      disabled={uploadingFile}
+                    />
                     
                     {newMessage.trim() ? (
-                      <button type="submit" className="chat-send-btn">➤</button>
+                      <button type="submit" className="chat-send-btn" disabled={uploadingFile}>➤</button>
                     ) : (
                       <button 
                         type="button" 
                         className={`mic-btn ${isRecording ? 'recording' : ''}`} 
                         onClick={isRecording ? stopRecording : startRecording}
+                        disabled={uploadingFile}
                       >
                         {isRecording ? '⏹️' : '🎤'}
                       </button>
