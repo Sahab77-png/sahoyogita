@@ -8,7 +8,6 @@ import { useTranslation } from 'react-i18next'
 
 const POSTS_PER_PAGE = 10;
 
-// নতুন: onOpenChat প্ৰপ যোগ কৰা হৈছে
 export default function Feed({ onOpenProfile, onOpenChat }) { 
   const { user, signOut } = useAuth()
   const { t } = useTranslation()
@@ -17,6 +16,7 @@ export default function Feed({ onOpenProfile, onOpenChat }) {
   const [loading, setLoading] = useState(true)
   const [hasMore, setHasMore] = useState(true)
   const [page, setPage] = useState(0)
+  const [unreadTotal, setUnreadTotal] = useState(0) // নতুন
   
   const observer = useRef()
 
@@ -38,8 +38,23 @@ export default function Feed({ onOpenProfile, onOpenChat }) {
     setLoading(false)
   }
 
+  // নতুন: মুঠ unread count লোৱা
+  const fetchUnreadTotal = async () => {
+    const { count } = await supabase
+      .from('messages')
+      .select('id', { count: 'exact', head: true })
+      .eq('is_read', false)
+      .neq('sender_id', user.id)
+    setUnreadTotal(count || 0)
+  }
+
   useEffect(() => {
     fetchPosts(0)
+    fetchUnreadTotal()
+    
+    // Polling (প্ৰতি ৮ ছেকেণ্ডত)
+    const interval = setInterval(fetchUnreadTotal, 8000)
+    return () => clearInterval(interval)
   }, [])
 
   const lastPostElementRef = useCallback(node => {
@@ -71,9 +86,27 @@ export default function Feed({ onOpenProfile, onOpenChat }) {
         <h1>Sahoyogita</h1>
         <div style={{ display: 'flex', gap: 10 }}>
           
-          {/* নতুন: চেট বুটাম */}
-          <button onClick={onOpenChat} style={{ padding: '8px 16px', cursor: 'pointer', background: '#1976D2', color: 'white', border: 'none', borderRadius: 4 }}>
+          {/* নতুন: unread badge সহ Chats বুটাম */}
+          <button 
+            onClick={onOpenChat} 
+            style={{ 
+              padding: '8px 16px', cursor: 'pointer', 
+              background: '#1976D2', color: 'white', 
+              border: 'none', borderRadius: 4,
+              display: 'flex', alignItems: 'center', gap: 6
+            }}
+          >
             💬 {t('chat', 'Chats')}
+            {unreadTotal > 0 && (
+              <span style={{ 
+                background: '#E53935', color: 'white', 
+                borderRadius: 10, padding: '2px 7px', 
+                fontSize: 12, fontWeight: 'bold',
+                minWidth: 18, textAlign: 'center'
+              }}>
+                {unreadTotal}
+              </span>
+            )}
           </button>
 
           <button onClick={onOpenProfile} style={{ padding: '8px 16px', cursor: 'pointer', background: '#0066cc', color: 'white', border: 'none', borderRadius: 4 }}>

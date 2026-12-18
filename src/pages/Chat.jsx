@@ -45,6 +45,9 @@ export default function Chat({ onClose }) {
   const [allUsers, setAllUsers] = useState([])
   const [userSearch, setUserSearch] = useState('')
 
+  // নতুন: unread counts per chat
+  const [unreadCounts, setUnreadCounts] = useState({})
+
   const [isRecording, setIsRecording] = useState(false)
   const mediaRecorderRef = useRef(null)
   const audioChunksRef = useRef([])
@@ -56,6 +59,23 @@ export default function Chat({ onClose }) {
 
   const scrollToBottom = () => {
     setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100)
+  }
+
+  // নতুন: প্ৰতিটো চেটৰ unread count লোড কৰা
+  const fetchUnreadCounts = async () => {
+    const { data } = await supabase
+      .from('messages')
+      .select('chat_id')
+      .eq('is_read', false)
+      .neq('sender_id', user.id)
+    
+    if (data) {
+      const counts = {}
+      data.forEach(m => {
+        counts[m.chat_id] = (counts[m.chat_id] || 0) + 1
+      })
+      setUnreadCounts(counts)
+    }
   }
 
   const fetchChats = async () => {
@@ -88,7 +108,14 @@ export default function Chat({ onClose }) {
     setLoading(false)
   }
 
-  useEffect(() => { fetchChats() }, [])
+  useEffect(() => { 
+    fetchChats()
+    fetchUnreadCounts()
+    
+    // প্ৰতি ৫ ছেকেণ্ডত unread count ৰিফ্ৰেছ
+    const interval = setInterval(fetchUnreadCounts, 5000)
+    return () => clearInterval(interval)
+  }, [])
 
   const loadAllUsers = async () => {
     const { data, error } = await supabase
@@ -114,7 +141,27 @@ export default function Chat({ onClose }) {
     if (partError) { alert("Error: " + partError.message); return }
     
     await fetchChats()
-    setSelectedChat({ id: newChatId, displayName: targetUser.full_name || targetUser.username })
+    openChat({ id: newChatId, displayName: targetUser.full_name || targetUser.username })
+  }
+
+  // নতুন: চেট খোলিলে mark as read কৰা
+  const openChat = async (chat) => {
+    setSelectedChat(chat)
+    
+    // DB ত mark as read
+    await supabase
+      .from('messages')
+      .update({ is_read: true })
+      .eq('chat_id', chat.id)
+      .eq('is_read', false)
+      .neq('sender_id', user.id)
+    
+    // Local state ত unread count = 0
+    setUnreadCounts(prev => {
+      const next = { ...prev }
+      delete next[chat.id]
+      return next
+    })
   }
 
   const fetchMessages = async (chatId) => {
@@ -129,12 +176,10 @@ export default function Chat({ onClose }) {
     }
   }
 
-  // ৰিয়েল-টাইম ছাবস্ক্ৰিপশন + Polling Fallback
   useEffect(() => {
     if (!selectedChat) return;
     fetchMessages(selectedChat.id)
 
-    // ১. Realtime Subscription (সৰল চেনেল নাম)
     const channel = supabase.channel(`chat_${selectedChat.id}`)
       .on('postgres_changes', 
         { event: 'INSERT', schema: 'public', table: 'messages', filter: `chat_id=eq.${selectedChat.id}` }, 
@@ -150,6 +195,11 @@ export default function Chat({ onClose }) {
                   return [...prev, data]
                 })
                 scrollToBottom()
+                
+                // যদি নিজৰ নহয়, লগে লগে read mark
+                if (data.sender_id !== user.id) {
+                  supabase.from('messages').update({ is_read: true }).eq('id', data.id).then(() => {})
+                }
               }
             })
         })
@@ -157,7 +207,6 @@ export default function Chat({ onClose }) {
         console.log("Realtime status:", status)
       })
 
-    // ২. Polling Fallback (প্ৰতি ৩ ছেকেণ্ডত)
     const pollInterval = setInterval(async () => {
       const { data } = await supabase
         .from('messages')
@@ -200,7 +249,8 @@ export default function Chat({ onClose }) {
       chat_id: selectedChat.id,
       sender_id: user.id,
       content: msg,
-      message_type: 'text'
+      message_type: 'text',
+      is_read: true // নিজৰ মেছেজ সদায় "পঢ়া" বুলি ধৰা হ'ব
     })
     
     if (error) {
@@ -209,7 +259,6 @@ export default function Chat({ onClose }) {
     }
   }
 
-  // 🎙️ অডিঅ' ৰেকৰ্ডিং (Dynamic MIME)
   const startRecording = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -293,7 +342,8 @@ export default function Chat({ onClose }) {
         sender_id: user.id,
         content: '🎤 Voice Note',
         media_url: mediaUrl,
-        message_type: 'audio'
+        message_type: 'audio',
+        is_read: true
       })
       if (dbError) throw new Error(dbError.message)
       
@@ -305,7 +355,6 @@ export default function Chat({ onClose }) {
     }
   }
 
-  // 📎 ফাইল (ফটো/ডকুমেন্ট) শ্বেয়াৰ
   const handleFileSelect = async (e) => {
     const file = e.target.files[0]
     if (!file || !selectedChat) return
@@ -359,7 +408,8 @@ export default function Chat({ onClose }) {
         sender_id: user.id,
         content: file.name,
         media_url: mediaUrl,
-        message_type: messageType
+        message_type: messageType,
+        is_read: true
       })
       if (dbError) throw new Error(dbError.message)
       
@@ -388,9 +438,25 @@ export default function Chat({ onClose }) {
            <div style={{ flex: 1, overflowY: 'auto' }}>
              {loading ? <p style={{ padding: 15, textAlign: 'center' }}>Loading...</p> : chats.length === 0 ? <p style={{ padding: 15, textAlign: 'center', color: '#666' }}>No chats yet.</p> : 
                chats.map(chat => (
-                 <div key={chat.id} onClick={() => setSelectedChat(chat)} style={{ padding: 15, borderBottom: '1px solid #eee', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
+                 <div 
+                   key={chat.id} 
+                   onClick={() => openChat(chat)} 
+                   style={{ padding: 15, borderBottom: '1px solid #eee', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+                 >
                    <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#4CAF50', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', marginRight: 15, fontWeight: 'bold' }}>{chat.displayName?.[0]?.toUpperCase()}</div>
-                   <strong style={{ fontSize: 16 }}>{chat.displayName}</strong>
+                   <strong style={{ fontSize: 16, flex: 1 }}>{chat.displayName}</strong>
+                   
+                   {/* নতুন: Unread Badge */}
+                   {unreadCounts[chat.id] > 0 && (
+                     <span style={{ 
+                       background: '#25D366', color: 'white', 
+                       borderRadius: 10, padding: '2px 8px', 
+                       fontSize: 12, fontWeight: 'bold',
+                       minWidth: 20, textAlign: 'center'
+                     }}>
+                       {unreadCounts[chat.id]}
+                     </span>
+                   )}
                  </div>
                ))
              }
@@ -443,7 +509,6 @@ export default function Chat({ onClose }) {
                     <div ref={messagesEndRef} />
                  </div>
 
-                 {/* মেছেজ, অডিঅ' আৰু ফাইল ইনপুট */}
                  <form onSubmit={sendMessage} className="chat-input-area">
                     <input 
                       type="file" 
@@ -488,7 +553,6 @@ export default function Chat({ onClose }) {
            )}
         </div>
 
-        {/* নতুন চেট মডেল */}
         {showNewChatModal && (
           <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 }}>
             <div style={{ background: 'white', width: '90%', maxWidth: 400, borderRadius: 10, padding: 20, maxHeight: '80vh', display: 'flex', flexDirection: 'column' }}>
