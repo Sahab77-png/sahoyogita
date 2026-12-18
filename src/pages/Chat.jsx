@@ -76,6 +76,7 @@ export default function Chat({ onClose }) {
     }
   }
 
+  // ✅ নতুন ফিক্স: avatar_url সহ, multiple rows handle, fallback ভাল
   const fetchChats = async () => {
     setLoading(true)
     const { data, error } = await supabase
@@ -87,18 +88,41 @@ export default function Chat({ onClose }) {
       `)
       .eq('user_id', user.id)
 
-    if (!error && data) {
+    if (error) {
+      console.error("fetchChats error:", error)
+      setLoading(false)
+      return
+    }
+
+    if (data) {
        const formattedChats = await Promise.all(data.map(async (item) => {
-          if (item.chats.is_group) return { ...item.chats, displayName: item.chats.name || 'Group Chat' }
-          const { data: otherUser } = await supabase
+          // Group chat
+          if (item.chats?.is_group) {
+            return { 
+              ...item.chats, 
+              displayName: item.chats.name || 'Group Chat',
+              avatarUrl: null
+            }
+          }
+          
+          // 1-on-1 chat: আন ইউজাৰৰ প্ৰফাইল লোড
+          const { data: others, error: otherError } = await supabase
             .from('chat_participants')
-            .select('profiles(username, full_name)')
+            .select('profiles(username, full_name, avatar_url)')
             .eq('chat_id', item.chat_id)
             .neq('user_id', user.id)
-            .single()
+            .limit(1)
+          
+          if (otherError) {
+            console.error("otherUser error:", otherError)
+          }
+          
+          const otherProfile = others?.[0]?.profiles
+          
           return { 
             ...item.chats, 
-            displayName: otherUser?.profiles?.full_name || otherUser?.profiles?.username || 'User Chat' 
+            displayName: otherProfile?.full_name || otherProfile?.username || 'User Chat',
+            avatarUrl: otherProfile?.avatar_url || null
           } 
        }))
        setChats(formattedChats)
@@ -138,7 +162,11 @@ export default function Chat({ onClose }) {
     if (partError) { alert("Error: " + partError.message); return }
     
     await fetchChats()
-    openChat({ id: newChatId, displayName: targetUser.full_name || targetUser.username })
+    openChat({ 
+      id: newChatId, 
+      displayName: targetUser.full_name || targetUser.username,
+      avatarUrl: targetUser.avatar_url || null
+    })
   }
 
   const openChat = async (chat) => {
@@ -243,7 +271,7 @@ export default function Chat({ onClose }) {
       sender_id: user.id,
       content: msg,
       message_type: 'text',
-      is_read: false // প্ৰাপ্তকৰ্ত্তৰ বাবে অপঠিত
+      is_read: false
     })
     
     if (error) {
@@ -421,6 +449,7 @@ export default function Chat({ onClose }) {
     <>
       <style>{chatStyles}</style>
       <div className="chat-container">
+        {/* চেট লিষ্ট */}
         <div className={`chat-sidebar ${selectedChat ? 'sidebar-hidden' : ''}`}>
            <div className="chat-header">
               <h3 style={{ margin: 0, flex: 1 }}>Chats</h3>
@@ -435,8 +464,19 @@ export default function Chat({ onClose }) {
                    onClick={() => openChat(chat)} 
                    style={{ padding: 15, borderBottom: '1px solid #eee', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
                  >
-                   <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#4CAF50', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', marginRight: 15, fontWeight: 'bold' }}>{chat.displayName?.[0]?.toUpperCase()}</div>
-                   <strong style={{ fontSize: 16, flex: 1 }}>{chat.displayName}</strong>
+                   {/* ✅ নতুন: Avatar image থাকিলে দেখুৱাওক, নহ'লে initial */}
+                   {chat.avatarUrl ? (
+                     <img 
+                       src={chat.avatarUrl} 
+                       alt={chat.displayName}
+                       style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover', marginRight: 15 }}
+                     />
+                   ) : (
+                     <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#4CAF50', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', marginRight: 15, fontWeight: 'bold' }}>
+                       {(chat.displayName?.[0] || 'U').toUpperCase()}
+                     </div>
+                   )}
+                   <strong style={{ fontSize: 16, flex: 1 }}>{chat.displayName || 'User Chat'}</strong>
                    
                    {unreadCounts[chat.id] > 0 && (
                      <span style={{ 
@@ -454,6 +494,7 @@ export default function Chat({ onClose }) {
            </div>
         </div>
 
+        {/* মেইন চেট ৱিণ্ডো */}
         <div className={`chat-main ${!selectedChat ? 'main-hidden' : ''}`}>
            {!selectedChat ? (
               <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#999' }}>Select a chat</div>
@@ -461,7 +502,15 @@ export default function Chat({ onClose }) {
               <>
                  <div className="chat-header" style={{ background: '#075E54' }}>
                     <button onClick={() => setSelectedChat(null)} style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer', fontSize: 24, marginRight: 10 }}>←</button>
-                    <strong style={{ fontSize: 18 }}>{selectedChat.displayName}</strong>
+                    {/* ✅ নতুন: header ত avatar + name */}
+                    {selectedChat.avatarUrl && (
+                      <img 
+                        src={selectedChat.avatarUrl} 
+                        alt={selectedChat.displayName}
+                        style={{ width: 36, height: 36, borderRadius: '50%', objectFit: 'cover', marginRight: 8 }}
+                      />
+                    )}
+                    <strong style={{ fontSize: 18 }}>{selectedChat.displayName || 'User Chat'}</strong>
                  </div>
 
                  <div className="chat-messages">
@@ -554,7 +603,7 @@ export default function Chat({ onClose }) {
               <div style={{ flex: 1, overflowY: 'auto' }}>
                 {allUsers.filter(u => u.username?.toLowerCase().includes(userSearch.toLowerCase()) || u.full_name?.toLowerCase().includes(userSearch.toLowerCase())).map(u => (
                   <div key={u.id} onClick={() => startNewChat(u)} style={{ padding: 12, borderBottom: '1px solid #eee', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12 }}>
-                    {u.avatar_url ? <img src={u.avatar_url} style={{ width: 40, height: 40, borderRadius: '50%' }} /> : <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#4CAF50', color: 'white', textAlign: 'center', lineHeight: '40px', fontSize: 18, fontWeight: 'bold' }}>{u.username?.[0]?.toUpperCase()}</div>}
+                    {u.avatar_url ? <img src={u.avatar_url} style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover' }} /> : <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#4CAF50', color: 'white', textAlign: 'center', lineHeight: '40px', fontSize: 18, fontWeight: 'bold' }}>{u.username?.[0]?.toUpperCase()}</div>}
                     <div>
                       <div style={{ fontWeight: 'bold', fontSize: 16 }}>{u.full_name || u.username}</div>
                       <div style={{ fontSize: 14, color: '#666' }}>@{u.username}</div>
