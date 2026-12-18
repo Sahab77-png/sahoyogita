@@ -45,7 +45,6 @@ export default function Chat({ onClose }) {
   const [allUsers, setAllUsers] = useState([])
   const [userSearch, setUserSearch] = useState('')
 
-  // নতুন: unread counts per chat
   const [unreadCounts, setUnreadCounts] = useState({})
 
   const [isRecording, setIsRecording] = useState(false)
@@ -61,7 +60,6 @@ export default function Chat({ onClose }) {
     setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100)
   }
 
-  // নতুন: প্ৰতিটো চেটৰ unread count লোড কৰা
   const fetchUnreadCounts = async () => {
     const { data } = await supabase
       .from('messages')
@@ -112,7 +110,6 @@ export default function Chat({ onClose }) {
     fetchChats()
     fetchUnreadCounts()
     
-    // প্ৰতি ৫ ছেকেণ্ডত unread count ৰিফ্ৰেছ
     const interval = setInterval(fetchUnreadCounts, 5000)
     return () => clearInterval(interval)
   }, [])
@@ -144,11 +141,9 @@ export default function Chat({ onClose }) {
     openChat({ id: newChatId, displayName: targetUser.full_name || targetUser.username })
   }
 
-  // নতুন: চেট খোলিলে mark as read কৰা
   const openChat = async (chat) => {
     setSelectedChat(chat)
     
-    // DB ত mark as read
     await supabase
       .from('messages')
       .update({ is_read: true })
@@ -156,7 +151,6 @@ export default function Chat({ onClose }) {
       .eq('is_read', false)
       .neq('sender_id', user.id)
     
-    // Local state ত unread count = 0
     setUnreadCounts(prev => {
       const next = { ...prev }
       delete next[chat.id]
@@ -196,7 +190,6 @@ export default function Chat({ onClose }) {
                 })
                 scrollToBottom()
                 
-                // যদি নিজৰ নহয়, লগে লগে read mark
                 if (data.sender_id !== user.id) {
                   supabase.from('messages').update({ is_read: true }).eq('id', data.id).then(() => {})
                 }
@@ -250,7 +243,7 @@ export default function Chat({ onClose }) {
       sender_id: user.id,
       content: msg,
       message_type: 'text',
-      is_read: true // নিজৰ মেছেজ সদায় "পঢ়া" বুলি ধৰা হ'ব
+      is_read: false // প্ৰাপ্তকৰ্ত্তৰ বাবে অপঠিত
     })
     
     if (error) {
@@ -343,7 +336,7 @@ export default function Chat({ onClose }) {
         content: '🎤 Voice Note',
         media_url: mediaUrl,
         message_type: 'audio',
-        is_read: true
+        is_read: false
       })
       if (dbError) throw new Error(dbError.message)
       
@@ -409,7 +402,7 @@ export default function Chat({ onClose }) {
         content: file.name,
         media_url: mediaUrl,
         message_type: messageType,
-        is_read: true
+        is_read: false
       })
       if (dbError) throw new Error(dbError.message)
       
@@ -428,7 +421,6 @@ export default function Chat({ onClose }) {
     <>
       <style>{chatStyles}</style>
       <div className="chat-container">
-        {/* চেট লিষ্ট */}
         <div className={`chat-sidebar ${selectedChat ? 'sidebar-hidden' : ''}`}>
            <div className="chat-header">
               <h3 style={{ margin: 0, flex: 1 }}>Chats</h3>
@@ -446,7 +438,6 @@ export default function Chat({ onClose }) {
                    <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#4CAF50', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', marginRight: 15, fontWeight: 'bold' }}>{chat.displayName?.[0]?.toUpperCase()}</div>
                    <strong style={{ fontSize: 16, flex: 1 }}>{chat.displayName}</strong>
                    
-                   {/* নতুন: Unread Badge */}
                    {unreadCounts[chat.id] > 0 && (
                      <span style={{ 
                        background: '#25D366', color: 'white', 
@@ -463,7 +454,6 @@ export default function Chat({ onClose }) {
            </div>
         </div>
 
-        {/* মেইন চেট ৱিণ্ডো */}
         <div className={`chat-main ${!selectedChat ? 'main-hidden' : ''}`}>
            {!selectedChat ? (
               <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#999' }}>Select a chat</div>
