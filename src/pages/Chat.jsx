@@ -7,12 +7,12 @@ const chatStyles = `
   .chat-container { display: flex; height: 100dvh; width: 100vw; background: #fff; overflow: hidden; }
   .chat-sidebar { width: 100%; border-right: 1px solid #eee; display: flex; flex-direction: column; transition: transform 0.3s ease; }
   .chat-main { width: 100%; display: flex; flex-direction: column; background: #e5ddd5; transition: transform 0.3s ease; }
-  .chat-header { padding: 15px; background: #0D47A1; color: white; display: flex; align-items: center; gap: 10px; z-index: 10; }
+  .chat-header { padding: 15px; background: #0D47A1; color: white; display: flex; align-items: center; gap: 10px; z-index: 10; flex-shrink: 0; position: sticky; top: 0; }
   .chat-messages { flex: 1; padding: 15px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
   .chat-bubble { max-width: 80%; padding: 10px 14px; border-radius: 15px; font-size: 15px; line-height: 1.4; word-wrap: break-word; }
   .chat-bubble-me { background: #dcf8c6; align-self: flex-end; border-bottom-right-radius: 2px; }
   .chat-bubble-other { background: #fff; align-self: flex-start; border-bottom-left-radius: 2px; }
-  .chat-input-area { padding: 10px; background: #f0f0f0; display: flex; gap: 8px; align-items: center; }
+  .chat-input-area { padding: 10px; background: #f0f0f0; display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
   .chat-input { flex: 1; padding: 12px 15px; border-radius: 20px; border: 1px solid #ccc; outline: none; font-size: 16px; }
   .chat-send-btn { background: #0D47A1; color: white; border: none; border-radius: 50%; width: 45px; height: 45px; display: flex; justify-content: center; align-items: center; cursor: pointer; }
   .mic-btn { background: #4CAF50; color: white; border: none; border-radius: 50%; width: 45px; height: 45px; display: flex; justify-content: center; align-items: center; cursor: pointer; font-size: 20px; }
@@ -76,14 +76,14 @@ export default function Chat({ onClose }) {
     }
   }
 
-  // ✅ নতুন ফিক্স: avatar_url সহ, multiple rows handle, fallback ভাল
+  // ✅ নতুন: dedup + last message time অনুসৰি sort
   const fetchChats = async () => {
     setLoading(true)
     const { data, error } = await supabase
       .from('chat_participants')
       .select(`
         chat_id,
-        chats ( id, name, is_group ),
+        chats ( id, name, is_group, created_at ),
         profiles:user_id ( id, username, full_name, avatar_url )
       `)
       .eq('user_id', user.id)
@@ -95,37 +95,62 @@ export default function Chat({ onClose }) {
     }
 
     if (data) {
-       const formattedChats = await Promise.all(data.map(async (item) => {
-          // Group chat
-          if (item.chats?.is_group) {
-            return { 
-              ...item.chats, 
-              displayName: item.chats.name || 'Group Chat',
-              avatarUrl: null
-            }
-          }
-          
-          // 1-on-1 chat: আন ইউজাৰৰ প্ৰফাইল লোড
-          const { data: others, error: otherError } = await supabase
+      const formattedChats = await Promise.all(data.map(async (item) => {
+        let displayName = 'Group Chat'
+        let avatarUrl = null
+        let otherUserId = null
+        let dedupKey = `group_${item.chat_id}`
+        
+        if (!item.chats?.is_group) {
+          // ১-অন-১ চেট: আন ইউজাৰ বিচাৰক
+          const { data: others } = await supabase
             .from('chat_participants')
-            .select('profiles(username, full_name, avatar_url)')
+            .select('user_id, profiles(username, full_name, avatar_url)')
             .eq('chat_id', item.chat_id)
             .neq('user_id', user.id)
             .limit(1)
           
-          if (otherError) {
-            console.error("otherUser error:", otherError)
-          }
-          
-          const otherProfile = others?.[0]?.profiles
-          
-          return { 
-            ...item.chats, 
-            displayName: otherProfile?.full_name || otherProfile?.username || 'User Chat',
-            avatarUrl: otherProfile?.avatar_url || null
-          } 
-       }))
-       setChats(formattedChats)
+          const other = others?.[0]?.profiles
+          otherUserId = others?.[0]?.user_id
+          displayName = other?.full_name || other?.username || 'User Chat'
+          avatarUrl = other?.avatar_url || null
+          dedupKey = `user_${otherUserId}` // একেই ইউজাৰৰ বাবে এটাই চেট ৰাখিবলৈ
+        } else {
+          displayName = item.chats.name || 'Group Chat'
+        }
+        
+        // শেষ মেছেজৰ সময় লওক (sorting ৰ বাবে)
+        const { data: lastMsg } = await supabase
+          .from('messages')
+          .select('created_at')
+          .eq('chat_id', item.chat_id)
+          .order('created_at', { ascending: false })
+          .limit(1)
+        
+        return {
+          ...item.chats,
+          displayName,
+          avatarUrl,
+          otherUserId,
+          dedupKey,
+          lastMessageAt: lastMsg?.[0]?.created_at || item.chats?.created_at || '1970-01-01T00:00:00Z'
+        }
+      }))
+      
+      // ✅ Deduplicate: একেই ইউজাৰৰ বাবে শেহতীয়া মেছেজ থকা চেটটো ৰাখক
+      const deduped = {}
+      formattedChats.forEach(chat => {
+        if (!deduped[chat.dedupKey] || new Date(chat.lastMessageAt) > new Date(deduped[chat.dedupKey].lastMessageAt)) {
+          deduped[chat.dedupKey] = chat
+        }
+      })
+      
+      // ✅ Sort: শেহতীয়া মেছেজ থকা চেট ওপৰত (শীৰ্ষত)
+      const sorted = Object.values(deduped).sort((a, b) => 
+        new Date(b.lastMessageAt) - new Date(a.lastMessageAt)
+      )
+      
+      setChats(sorted)
     }
     setLoading(false)
   }
@@ -149,8 +174,41 @@ export default function Chat({ onClose }) {
 
   useEffect(() => { if (showNewChatModal) loadAllUsers() }, [showNewChatModal])
 
+  // ✅ নতুন: নতুন চেট বনোৱাৰ আগতে চেক কৰক - আগতে চেট আছে নে নাই
   const startNewChat = async (targetUser) => {
     setShowNewChatModal(false)
+    
+    // Step 1: মোৰ নন-গ্ৰুপ চেটবোৰ বিচাৰক
+    const { data: myNonGroupChats } = await supabase
+      .from('chat_participants')
+      .select('chat_id, chats!inner(is_group)')
+      .eq('user_id', user.id)
+      .eq('chats.is_group', false)
+    
+    if (myNonGroupChats && myNonGroupChats.length > 0) {
+      const chatIds = myNonGroupChats.map(c => c.chat_id)
+      
+      // Step 2: সেইবোৰৰ ভিতৰত targetUser আছে নে নাই চেক কৰক
+      const { data: existing } = await supabase
+        .from('chat_participants')
+        .select('chat_id')
+        .eq('user_id', targetUser.id)
+        .in('chat_id', chatIds)
+        .limit(1)
+      
+      if (existing && existing.length > 0) {
+        // ✅ আগৰ পৰাই চেট আছে - নতুন নবনাই সেইটো খোলক
+        await fetchChats()
+        openChat({ 
+          id: existing[0].chat_id, 
+          displayName: targetUser.full_name || targetUser.username,
+          avatarUrl: targetUser.avatar_url || null
+        })
+        return
+      }
+    }
+    
+    // Step 3: আগৰ পৰা নাই - নতুন চেট বনাওক
     const newChatId = crypto.randomUUID()
     const { error: chatError } = await supabase.from('chats').insert({ id: newChatId, is_group: false })
     if (chatError) { alert("Error: " + chatError.message); return }
@@ -277,6 +335,9 @@ export default function Chat({ onClose }) {
     if (error) {
       alert("মেছেজ পঠিয়াবলৈ বিফল: " + error.message)
       setMessages(prev => prev.filter(m => m.id !== tempId))
+    } else {
+      // ✅ নতুন: মেছেজ পঠিওৱাৰ পিছত চেট লিষ্ট ৰিফ্ৰেছ (যাতে এই চেট ওপৰত আহে)
+      await fetchChats()
     }
   }
 
@@ -370,6 +431,7 @@ export default function Chat({ onClose }) {
       
       setMessages(prev => prev.filter(m => m.id !== tempId))
       await fetchMessages(selectedChat.id)
+      await fetchChats()
     } catch (err) {
       alert("ভইচ নোট পঠিয়াবলৈ বিফল: " + err.message)
       setMessages(prev => prev.filter(m => m.id !== tempId))
@@ -436,6 +498,7 @@ export default function Chat({ onClose }) {
       
       setMessages(prev => prev.filter(m => m.id !== tempId))
       await fetchMessages(selectedChat.id)
+      await fetchChats()
     } catch (err) {
       alert("ফাইল পঠিয়াবলৈ বিফল: " + err.message)
       setMessages(prev => prev.filter(m => m.id !== tempId))
@@ -464,7 +527,6 @@ export default function Chat({ onClose }) {
                    onClick={() => openChat(chat)} 
                    style={{ padding: 15, borderBottom: '1px solid #eee', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
                  >
-                   {/* ✅ নতুন: Avatar image থাকিলে দেখুৱাওক, নহ'লে initial */}
                    {chat.avatarUrl ? (
                      <img 
                        src={chat.avatarUrl} 
@@ -502,7 +564,6 @@ export default function Chat({ onClose }) {
               <>
                  <div className="chat-header" style={{ background: '#075E54' }}>
                     <button onClick={() => setSelectedChat(null)} style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer', fontSize: 24, marginRight: 10 }}>←</button>
-                    {/* ✅ নতুন: header ত avatar + name */}
                     {selectedChat.avatarUrl && (
                       <img 
                         src={selectedChat.avatarUrl} 
