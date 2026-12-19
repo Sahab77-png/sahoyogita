@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 
 export default function PostCard({ post, onUpdate, currentUser }) {
   const { t, i18n } = useTranslation()
-  
+
   const [comments, setComments] = useState([])
   const [newComment, setNewComment] = useState('')
   const [likesCount, setLikesCount] = useState(0)
@@ -18,9 +18,13 @@ export default function PostCard({ post, onUpdate, currentUser }) {
   const [editCommentContent, setEditCommentContent] = useState('')
   const [factCheckMessage, setFactCheckMessage] = useState('')
 
-  // নতুন ষ্টেট: এআই লোড হৈ থকা অৱস্থা দেখুৱাবলৈ
   const [isEnhancing, setIsEnhancing] = useState(false)
   const [isFactChecking, setIsFactChecking] = useState(false)
+
+  // নতুন: Like list modal ৰ বাবে
+  const [showLikesModal, setShowLikesModal] = useState(false)
+  const [likesList, setLikesList] = useState([])
+  const [loadingLikes, setLoadingLikes] = useState(false)
 
   useEffect(() => {
     const viewedPosts = JSON.parse(localStorage.getItem('viewedPosts') || '[]')
@@ -60,6 +64,19 @@ export default function PostCard({ post, onUpdate, currentUser }) {
       await supabase.from('likes').insert({ post_id: post.id, user_id: currentUser.id })
     }
     loadInteractions()
+  }
+
+  // নতুন: কোনে কোনে লাইক কৰিছে তালিকা লোড কৰা
+  const openLikes = async () => {
+    setShowLikesModal(true)
+    setLoadingLikes(true)
+    const { data, error } = await supabase
+      .from('likes')
+      .select('user_id, created_at, profiles(username, full_name, avatar_url)')
+      .eq('post_id', post.id)
+      .order('created_at', { ascending: false })
+    if (!error) setLikesList(data || [])
+    setLoadingLikes(false)
   }
 
   const handleUpdateComment = async (commentId) => {
@@ -102,7 +119,7 @@ export default function PostCard({ post, onUpdate, currentUser }) {
   }
 
   // ==========================================
-  // এখান থেকে নতুন AI লজিক শুরু (Gemini API)
+  // AI লজিক (Gemini API)
   // ==========================================
 
   const handleAIEnhance = async () => {
@@ -160,10 +177,6 @@ export default function PostCard({ post, onUpdate, currentUser }) {
     setIsFactChecking(false);
   }
 
-  // ==========================================
-  // নতুন AI লজিক শেষ
-  // ==========================================
-
   return (
     <div style={{ background: 'white', border: '1px solid #ddd', borderRadius: 8, padding: 16, marginBottom: 16 }}>
       
@@ -199,8 +212,8 @@ export default function PostCard({ post, onUpdate, currentUser }) {
 
       {isEditing ? (
         <div style={{ marginTop: 10 }}>
-          <textarea 
-            value={editContent} 
+          <textarea
+            value={editContent}
             onChange={(e) => setEditContent(e.target.value)}
             style={{ width: '100%', padding: 8, fontSize: 16, borderRadius: 4, border: '1px solid #ccc' }}
             rows={3}
@@ -208,8 +221,7 @@ export default function PostCard({ post, onUpdate, currentUser }) {
           <div style={{ display: 'flex', gap: 10, marginTop: 8, flexWrap: 'wrap' }}>
             <button onClick={handleSaveEdit} style={{ padding: '5px 15px', background: '#4CAF50', color: 'white', border: 'none', borderRadius: 4 }}>{t('save')}</button>
             <button onClick={() => setIsEditing(false)} style={{ padding: '5px 15px', background: '#ccc', color: 'black', border: 'none', borderRadius: 4 }}>{t('cancel')}</button>
-            
-            {/* AI Enhance বাটনে লোডিং অবস্থা দেখানো হচ্ছে */}
+
             <button onClick={handleAIEnhance} disabled={isEnhancing} style={{ padding: '5px 15px', background: '#9C27B0', color: 'white', border: 'none', borderRadius: 4 }}>
               {isEnhancing ? '✨ Enhancing...' : t('ai_enhance')}
             </button>
@@ -218,12 +230,11 @@ export default function PostCard({ post, onUpdate, currentUser }) {
       ) : (
         <div>
           {post.content && <p style={{ whiteSpace: 'pre-wrap', marginBottom: 8 }}>{post.content}</p>}
-          
-          {/* Fact-Check বাটনে লোডিং অবস্থা দেখানো হচ্ছে */}
+
           <button onClick={handleFactCheck} disabled={isFactChecking} style={{ background: 'none', border: '1px solid #0066cc', color: '#0066cc', padding: '4px 8px', borderRadius: 4, fontSize: 12, cursor: 'pointer', marginBottom: 8 }}>
             {isFactChecking ? '🔍 Checking...' : t('fact_check')}
           </button>
-          
+
           {factCheckMessage && (
             <div style={{ background: '#fff3cd', color: '#856404', padding: 10, borderRadius: 4, fontSize: 12, marginBottom: 10, whiteSpace: 'pre-wrap' }}>
               {factCheckMessage}
@@ -242,25 +253,33 @@ export default function PostCard({ post, onUpdate, currentUser }) {
         <img src={post.media_url} alt="" loading="lazy" style={{ width: '100%', borderRadius: 8, marginTop: 10 }} />
       )}
 
-      {/* ডকুমেন্ট ডাউনলোড লিংক */}
       {post.media_url && post.media_type === 'document' && (
         <div style={{ marginTop: 10, padding: 10, background: '#f0f8ff', border: '1px solid #b0d4f1', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 10 }}>
           <span style={{ fontSize: 24 }}>📄</span>
-          <a 
-            href={post.media_url} 
-            target="_blank" 
-            rel="noopener noreferrer"
-            style={{ color: '#0066cc', textDecoration: 'none', fontWeight: 'bold', flex: 1 }}
-          >
+          <a href={post.media_url} target="_blank" rel="noopener noreferrer" style={{ color: '#0066cc', textDecoration: 'none', fontWeight: 'bold', flex: 1 }}>
             {t('download_document')}
           </a>
         </div>
       )}
 
       <div style={{ display: 'flex', gap: 20, marginTop: 12, paddingTop: 12, borderTop: '1px solid #eee' }}>
-        <button onClick={toggleLike} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 15 }}>
-          {isLiked ? '❤️' : '🤍'} {likesCount}
+        {/* নতুন: লাইকৰ সংখ্যাত ক্লিক কৰিলে Modal খুলিব */}
+        <button onClick={toggleLike} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 15, display: 'flex', alignItems: 'center', gap: 4 }}>
+          <span>{isLiked ? '❤️' : '🤍'}</span>
+          <span
+            onClick={(e) => {
+              e.stopPropagation()
+              if (likesCount > 0) openLikes()
+            }}
+            style={{
+              textDecoration: likesCount > 0 ? 'underline' : 'none',
+              cursor: likesCount > 0 ? 'pointer' : 'default',
+            }}
+          >
+            {likesCount}
+          </span>
         </button>
+
         <button onClick={() => setShowComments(!showComments)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 15 }}>
           💬 {comments.length}
         </button>
@@ -290,7 +309,7 @@ export default function PostCard({ post, onUpdate, currentUser }) {
                     c.content
                   )}
                 </div>
-                
+
                 {currentUser?.id === c.user_id && (
                   <div style={{ display: 'flex', gap: 5, marginLeft: 10 }}>
                     {editingCommentId === c.id ? (
@@ -309,7 +328,7 @@ export default function PostCard({ post, onUpdate, currentUser }) {
               </div>
             </div>
           ))}
-          
+
           <form onSubmit={(e) => { e.preventDefault(); if (!newComment.trim()) return; supabase.from('comments').insert({ post_id: post.id, user_id: currentUser.id, content: newComment.trim() }).then(() => { setNewComment(''); loadInteractions(); }) }} style={{ display: 'flex', gap: 8, marginTop: 8 }}>
             <input
               type="text"
@@ -320,6 +339,57 @@ export default function PostCard({ post, onUpdate, currentUser }) {
             />
             <button type="submit" style={{ padding: '8px 16px', cursor: 'pointer' }}>{t('send')}</button>
           </form>
+        </div>
+      )}
+
+      {/* নতুন: Like কৰাসকলৰ তালিকা Modal */}
+      {showLikesModal && (
+        <div
+          onClick={() => setShowLikesModal(false)}
+          style={{
+            position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2000,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: 'white', borderRadius: 12, width: '85%', maxWidth: 360,
+              maxHeight: '70vh', display: 'flex', flexDirection: 'column', overflow: 'hidden',
+            }}
+          >
+            <div style={{ padding: 14, borderBottom: '1px solid #eee', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong>❤️ {likesCount} লাইক</strong>
+              <button onClick={() => setShowLikesModal(false)} style={{ background: 'none', border: 'none', fontSize: 22, cursor: 'pointer', lineHeight: 1 }}>×</button>
+            </div>
+
+            <div style={{ overflowY: 'auto', flex: 1 }}>
+              {loadingLikes ? (
+                <p style={{ padding: 20, textAlign: 'center', color: '#888' }}>Loading...</p>
+              ) : likesList.length === 0 ? (
+                <p style={{ padding: 20, textAlign: 'center', color: '#888' }}>কোনো লাইক নাই</p>
+              ) : (
+                likesList.map(like => (
+                  <div key={like.user_id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', borderBottom: '1px solid #f0f0f0' }}>
+                    {like.profiles?.avatar_url ? (
+                      <img src={like.profiles.avatar_url} alt="Avatar" style={{ width: 36, height: 36, borderRadius: '50%', objectFit: 'cover' }} />
+                    ) : (
+                      <div style={{ width: 36, height: 36, borderRadius: '50%', background: '#4CAF50', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' }}>
+                        {(like.profiles?.username || 'U')[0].toUpperCase()}
+                      </div>
+                    )}
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontWeight: 'bold', fontSize: 14 }}>
+                        {like.profiles?.full_name || like.profiles?.username || 'User'}
+                        {like.user_id === currentUser?.id ? ' (আপুনি)' : ''}
+                      </div>
+                      <div style={{ fontSize: 12, color: '#888' }}>@{like.profiles?.username}</div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -16,7 +16,7 @@ export default function Feed({ onOpenProfile, onOpenChat }) {
   const [loading, setLoading] = useState(true)
   const [hasMore, setHasMore] = useState(true)
   const [page, setPage] = useState(0)
-  const [unreadTotal, setUnreadTotal] = useState(0) // নতুন
+  const [unreadTotal, setUnreadTotal] = useState(0)
   
   const observer = useRef()
 
@@ -38,7 +38,6 @@ export default function Feed({ onOpenProfile, onOpenChat }) {
     setLoading(false)
   }
 
-  // নতুন: মুঠ unread count লোৱা
   const fetchUnreadTotal = async () => {
     const { count } = await supabase
       .from('messages')
@@ -52,7 +51,6 @@ export default function Feed({ onOpenProfile, onOpenChat }) {
     fetchPosts(0)
     fetchUnreadTotal()
     
-    // Polling (প্ৰতি ৮ ছেকেণ্ডত)
     const interval = setInterval(fetchUnreadTotal, 8000)
     return () => clearInterval(interval)
   }, [])
@@ -81,12 +79,10 @@ export default function Feed({ onOpenProfile, onOpenChat }) {
   return (
     <div style={{ maxWidth: 600, margin: '0 auto', padding: 16 }}>
       
-      {/* হেডাৰ অংশ */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
         <h1>Sahoyogita</h1>
         <div style={{ display: 'flex', gap: 10 }}>
           
-          {/* নতুন: unread badge সহ Chats বুটাম */}
           <button 
             onClick={onOpenChat} 
             style={{ 
@@ -131,14 +127,15 @@ export default function Feed({ onOpenProfile, onOpenChat }) {
             return (
               <div key={post.id} ref={lastPostElementRef}>
                 <PostCard post={post} onUpdate={handleNewPost} currentUser={user} />
-                {(index + 1) % 3 === 0 && <AdBanner adSlot="6957373042" />}
+                {/* নতুন: প্ৰতি ৫ টা পোষ্টৰ মূৰে মূৰে এড */}
+                {(index + 1) % 5 === 0 && <AdBanner adSlot="6957373042" />}
               </div>
             )
           } else {
             return (
               <div key={post.id}>
                 <PostCard post={post} onUpdate={handleNewPost} currentUser={user} />
-                {(index + 1) % 3 === 0 && <AdBanner adSlot="6957373042" />}
+                {(index + 1) % 5 === 0 && <AdBanner adSlot="6957373042" />}
               </div>
             )
           }

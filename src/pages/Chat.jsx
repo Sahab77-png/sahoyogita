@@ -9,7 +9,7 @@ const chatStyles = `
   .chat-main { width: 100%; display: flex; flex-direction: column; background: #e5ddd5; transition: transform 0.3s ease; }
   .chat-header { padding: 15px; background: #0D47A1; color: white; display: flex; align-items: center; gap: 10px; z-index: 10; flex-shrink: 0; position: sticky; top: 0; }
   .chat-messages { flex: 1; padding: 15px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
-  .chat-bubble { max-width: 80%; padding: 10px 14px; border-radius: 15px; font-size: 15px; line-height: 1.4; word-wrap: break-word; }
+  .chat-bubble { max-width: 80%; padding: 10px 14px; border-radius: 15px; font-size: 15px; line-height: 1.4; word-wrap: break-word; position: relative; }
   .chat-bubble-me { background: #dcf8c6; align-self: flex-end; border-bottom-right-radius: 2px; }
   .chat-bubble-other { background: #fff; align-self: flex-start; border-bottom-left-radius: 2px; }
   .chat-input-area { padding: 10px; background: #f0f0f0; display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
@@ -19,6 +19,8 @@ const chatStyles = `
   .mic-btn.recording { background: red; animation: pulse 1s infinite; }
   .file-btn { background: #607D8B; color: white; border: none; border-radius: 50%; width: 45px; height: 45px; display: flex; justify-content: center; align-items: center; cursor: pointer; font-size: 20px; }
   .file-btn:disabled, .mic-btn:disabled, .chat-send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .keep-btn { position: absolute; top: 4px; right: 4px; background: none; border: none; cursor: pointer; font-size: 13px; opacity: 0.6; padding: 0; line-height: 1; }
+  .keep-btn:hover { opacity: 1; }
   @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.1); } 100% { transform: scale(1); } }
   
   @media (min-width: 768px) {
@@ -76,7 +78,7 @@ export default function Chat({ onClose }) {
     }
   }
 
-  // ✅ নতুন: dedup + last message time অনুসৰি sort
+  // Dedup + last message time অনুসৰি sort
   const fetchChats = async () => {
     setLoading(true)
     const { data, error } = await supabase
@@ -102,7 +104,6 @@ export default function Chat({ onClose }) {
         let dedupKey = `group_${item.chat_id}`
         
         if (!item.chats?.is_group) {
-          // ১-অন-১ চেট: আন ইউজাৰ বিচাৰক
           const { data: others } = await supabase
             .from('chat_participants')
             .select('user_id, profiles(username, full_name, avatar_url)')
@@ -114,12 +115,11 @@ export default function Chat({ onClose }) {
           otherUserId = others?.[0]?.user_id
           displayName = other?.full_name || other?.username || 'User Chat'
           avatarUrl = other?.avatar_url || null
-          dedupKey = `user_${otherUserId}` // একেই ইউজাৰৰ বাবে এটাই চেট ৰাখিবলৈ
+          dedupKey = `user_${otherUserId}`
         } else {
           displayName = item.chats.name || 'Group Chat'
         }
         
-        // শেষ মেছেজৰ সময় লওক (sorting ৰ বাবে)
         const { data: lastMsg } = await supabase
           .from('messages')
           .select('created_at')
@@ -137,7 +137,6 @@ export default function Chat({ onClose }) {
         }
       }))
       
-      // ✅ Deduplicate: একেই ইউজাৰৰ বাবে শেহতীয়া মেছেজ থকা চেটটো ৰাখক
       const deduped = {}
       formattedChats.forEach(chat => {
         if (!deduped[chat.dedupKey] || new Date(chat.lastMessageAt) > new Date(deduped[chat.dedupKey].lastMessageAt)) {
@@ -145,7 +144,6 @@ export default function Chat({ onClose }) {
         }
       })
       
-      // ✅ Sort: শেহতীয়া মেছেজ থকা চেট ওপৰত (শীৰ্ষত)
       const sorted = Object.values(deduped).sort((a, b) => 
         new Date(b.lastMessageAt) - new Date(a.lastMessageAt)
       )
@@ -174,11 +172,9 @@ export default function Chat({ onClose }) {
 
   useEffect(() => { if (showNewChatModal) loadAllUsers() }, [showNewChatModal])
 
-  // ✅ নতুন: নতুন চেট বনোৱাৰ আগতে চেক কৰক - আগতে চেট আছে নে নাই
   const startNewChat = async (targetUser) => {
     setShowNewChatModal(false)
     
-    // Step 1: মোৰ নন-গ্ৰুপ চেটবোৰ বিচাৰক
     const { data: myNonGroupChats } = await supabase
       .from('chat_participants')
       .select('chat_id, chats!inner(is_group)')
@@ -188,7 +184,6 @@ export default function Chat({ onClose }) {
     if (myNonGroupChats && myNonGroupChats.length > 0) {
       const chatIds = myNonGroupChats.map(c => c.chat_id)
       
-      // Step 2: সেইবোৰৰ ভিতৰত targetUser আছে নে নাই চেক কৰক
       const { data: existing } = await supabase
         .from('chat_participants')
         .select('chat_id')
@@ -197,7 +192,6 @@ export default function Chat({ onClose }) {
         .limit(1)
       
       if (existing && existing.length > 0) {
-        // ✅ আগৰ পৰাই চেট আছে - নতুন নবনাই সেইটো খোলক
         await fetchChats()
         openChat({ 
           id: existing[0].chat_id, 
@@ -208,7 +202,6 @@ export default function Chat({ onClose }) {
       }
     }
     
-    // Step 3: আগৰ পৰা নাই - নতুন চেট বনাওক
     const newChatId = crypto.randomUUID()
     const { error: chatError } = await supabase.from('chats').insert({ id: newChatId, is_group: false })
     if (chatError) { alert("Error: " + chatError.message); return }
@@ -336,7 +329,6 @@ export default function Chat({ onClose }) {
       alert("মেছেজ পঠিয়াবলৈ বিফল: " + error.message)
       setMessages(prev => prev.filter(m => m.id !== tempId))
     } else {
-      // ✅ নতুন: মেছেজ পঠিওৱাৰ পিছত চেট লিষ্ট ৰিফ্ৰেছ (যাতে এই চেট ওপৰত আহে)
       await fetchChats()
     }
   }
@@ -508,6 +500,47 @@ export default function Chat({ onClose }) {
     }
   }
 
+  // ==========================================
+  // নতুন: Keep toggle + Export
+  // ==========================================
+
+  const toggleKeep = async (msg) => {
+    const newVal = !msg.is_kept
+    const { error } = await supabase
+      .from('messages')
+      .update({ is_kept: newVal })
+      .eq('id', msg.id)
+    if (error) {
+      alert("Failed: " + error.message)
+      return
+    }
+    setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, is_kept: newVal } : m))
+  }
+
+  const exportChat = () => {
+    if (!selectedChat || messages.length === 0) return
+
+    const lines = messages.map(m => {
+      const timeStr = new Date(m.created_at).toLocaleString()
+      const who = m.sender_id === user.id ? 'Me' : (m.profiles?.username || 'User')
+      let content = m.content || ''
+      if (m.media_url) {
+        content += ` [${m.message_type}: ${m.media_url}]`
+      }
+      const kept = m.is_kept ? ' 📌' : ''
+      return `[${timeStr}] ${who}${kept}: ${content}`
+    })
+
+    const text = `Chat with ${selectedChat.displayName}\nExported: ${new Date().toLocaleString()}\n\n${lines.join('\n')}`
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `chat_${selectedChat.displayName || 'chat'}_${Date.now()}.txt`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
   return (
     <>
       <style>{chatStyles}</style>
@@ -571,7 +604,15 @@ export default function Chat({ onClose }) {
                         style={{ width: 36, height: 36, borderRadius: '50%', objectFit: 'cover', marginRight: 8 }}
                       />
                     )}
-                    <strong style={{ fontSize: 18 }}>{selectedChat.displayName || 'User Chat'}</strong>
+                    <strong style={{ fontSize: 18, flex: 1 }}>{selectedChat.displayName || 'User Chat'}</strong>
+                    {/* নতুন: Export বুটাম */}
+                    <button
+                      onClick={exportChat}
+                      title="Export chat as .txt"
+                      style={{ background: 'rgba(255,255,255,0.15)', border: 'none', color: 'white', padding: '6px 10px', borderRadius: 4, cursor: 'pointer', fontSize: 14 }}
+                    >
+                      ⬇️
+                    </button>
                  </div>
 
                  <div className="chat-messages">
@@ -579,6 +620,15 @@ export default function Chat({ onClose }) {
                       const isMe = msg.sender_id === user.id;
                       return (
                         <div key={msg.id} className={`chat-bubble ${isMe ? 'chat-bubble-me' : 'chat-bubble-other'}`}>
+                           {/* নতুন: Keep বুটাম */}
+                           <button
+                             className="keep-btn"
+                             onClick={() => toggleKeep(msg)}
+                             title={msg.is_kept ? 'Kept forever' : 'Keep this message'}
+                           >
+                             {msg.is_kept ? '📌' : '📍'}
+                           </button>
+
                            {msg.message_type === 'audio' && msg.media_url ? (
                              <audio controls src={msg.media_url} style={{ width: '220px', height: 40 }} preload="none" />
                            ) : msg.message_type === 'image' && msg.media_url ? (
