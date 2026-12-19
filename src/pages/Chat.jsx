@@ -73,7 +73,6 @@ export default function Chat({ onClose, targetUser }) {
 
   const messagesEndRef = useRef(null)
 
-  // Action sheet + image zoom
   const [actionMsg, setActionMsg] = useState(null)
   const [zoomedImage, setZoomedImage] = useState(null)
   const [zoomScale, setZoomScale] = useState(1)
@@ -243,7 +242,6 @@ export default function Chat({ onClose, targetUser }) {
     })
   }
 
-  // targetUser দি আহিলে auto open chat
   useEffect(() => {
     if (targetUser && targetUser.id) {
       startNewChat(targetUser)
@@ -268,9 +266,6 @@ export default function Chat({ onClose, targetUser }) {
     })
   }
 
-  // ─────────────────────────────────────────────
-  // ৩০ দিনৰ auto-delete kept messages
-  // ─────────────────────────────────────────────
   const cleanupExpiredKept = async (data) => {
     const now = Date.now()
     const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000
@@ -296,9 +291,6 @@ export default function Chat({ onClose, targetUser }) {
     return data.filter(m => !expiredIds.has(m.id))
   }
 
-  // ─────────────────────────────────────────────
-  // Messages load — deleted_for filter সহ
-  // ─────────────────────────────────────────────
   const fetchMessages = async (chatId) => {
     const { data, error } = await supabase
       .from('messages')
@@ -307,7 +299,6 @@ export default function Chat({ onClose, targetUser }) {
       .order('created_at', { ascending: true })
 
     if (!error && data) {
-      // deleted_for ত মোৰ user.id থাকিলে সেইটো মোৰ বাবে মচি দিয়া — hide
       const visible = data.filter(m => !m.deleted_for?.includes(user.id))
       const cleaned = await cleanupExpiredKept(visible)
       setMessages(cleaned)
@@ -329,7 +320,6 @@ export default function Chat({ onClose, targetUser }) {
             .single()
             .then(({ data }) => {
               if (data) {
-                // deleted_for ত মোৰ user.id থাকিলে দেখুৱাব নালাগে
                 if (data.deleted_for?.includes(user.id)) return
 
                 setMessages(prev => {
@@ -398,7 +388,7 @@ export default function Chat({ onClose, targetUser }) {
     })
 
     if (error) {
-      alert("মেছেজ পঠিয়াবলৈ বিফল: " + error.message)
+      alert(t('chat_send_failed', 'Failed to send message: ') + error.message)
       setMessages(prev => prev.filter(m => m.id !== tempId))
     } else {
       await fetchChats()
@@ -430,7 +420,7 @@ export default function Chat({ onClose, targetUser }) {
         stream.getTracks().forEach(track => track.stop())
 
         if (audioBlob.size < 1000) {
-          alert("ৰেকৰ্ডিং অতি সৰু হৈছে। পুনৰ চেষ্টা কৰক।")
+          alert(t('chat_recording_too_short', 'Recording is too short. Try again.'))
           return
         }
         await uploadVoiceNote(audioBlob, mimeType, ext)
@@ -439,7 +429,7 @@ export default function Chat({ onClose, targetUser }) {
       mediaRecorderRef.current.start()
       setIsRecording(true)
     } catch (err) {
-      alert("মাইক্ৰ'ফোন অনুমতি নাই বা উপলব্ধ নহয়।")
+      alert(t('chat_mic_unavailable', 'Microphone permission denied or unavailable.'))
       console.error(err)
     }
   }
@@ -457,7 +447,7 @@ export default function Chat({ onClose, targetUser }) {
     const tempId = crypto.randomUUID()
     setMessages(prev => [...prev, {
       id: tempId, chat_id: selectedChat.id, sender_id: user.id,
-      content: 'Sending audio...', message_type: 'audio',
+      content: t('chat_sending_audio', 'Sending audio...'), message_type: 'audio',
       created_at: new Date().toISOString(),
       profiles: { username: user.user_metadata?.username || 'Me' }
     }])
@@ -486,7 +476,7 @@ export default function Chat({ onClose, targetUser }) {
       const { error: dbError } = await supabase.from('messages').insert({
         chat_id: selectedChat.id,
         sender_id: user.id,
-        content: '🎤 Voice Note',
+        content: t('chat_voice_note', '🎤 Voice Note'),
         media_url: mediaUrl,
         message_type: 'audio',
         is_read: false
@@ -497,7 +487,7 @@ export default function Chat({ onClose, targetUser }) {
       await fetchMessages(selectedChat.id)
       await fetchChats()
     } catch (err) {
-      alert("ভইচ নোট পঠিয়াবলৈ বিফল: " + err.message)
+      alert(t('chat_voice_failed', 'Failed to send voice note: ') + err.message)
       setMessages(prev => prev.filter(m => m.id !== tempId))
     }
   }
@@ -508,7 +498,7 @@ export default function Chat({ onClose, targetUser }) {
 
     const maxSize = 10 * 1024 * 1024
     if (file.size > maxSize) {
-      alert("ফাইল ১০ MB ৰ ভিতৰত হ'ব লাগিব।")
+      alert(t('chat_file_too_big', 'File must be under 10 MB.'))
       e.target.value = null
       return
     }
@@ -564,7 +554,7 @@ export default function Chat({ onClose, targetUser }) {
       await fetchMessages(selectedChat.id)
       await fetchChats()
     } catch (err) {
-      alert("ফাইল পঠিয়াবলৈ বিফল: " + err.message)
+      alert(t('chat_file_failed', 'Failed to send file: ') + err.message)
       setMessages(prev => prev.filter(m => m.id !== tempId))
     } finally {
       setUploadingFile(false)
@@ -572,12 +562,8 @@ export default function Chat({ onClose, targetUser }) {
     }
   }
 
-  // ═══════════════════════════════════════════════
-  //  LONG PRESS  →  ACTION MENU
-  // ═══════════════════════════════════════════════
-
   const isTempMessage = (msg) =>
-    msg.content === 'Sending audio...' ||
+    msg.content === t('chat_sending_audio', 'Sending audio...') ||
     (msg.content?.startsWith('📎') && !msg.media_url)
 
   const cancelLongPress = () => {
@@ -620,10 +606,6 @@ export default function Chat({ onClose, targetUser }) {
     setZoomScale(1)
   }
 
-  // ═══════════════════════════════════════════════
-  //  ACTIONS — Copy / Download / Keep / Delete
-  // ═══════════════════════════════════════════════
-
   const copyMessage = async (msg) => {
     let text = ''
     if (msg.message_type === 'text') {
@@ -636,9 +618,9 @@ export default function Chat({ onClose, targetUser }) {
     try {
       await navigator.clipboard.writeText(text)
       setActionMsg(null)
-      alert('কপি হৈছে ✓')
+      alert(t('chat_copy_success', 'Copied ✓'))
     } catch {
-      alert('কপি কৰিবলৈ বিফল')
+      alert(t('chat_copy_failed', 'Failed to copy'))
     }
   }
 
@@ -677,31 +659,26 @@ export default function Chat({ onClose, targetUser }) {
     }
   }
 
-  // ═══════════════════════════════════════════════
-  //  DELETE — for everyone (own) / for me (others)
-  // ═══════════════════════════════════════════════
   const deleteMessage = async (msg) => {
     const isOwn = msg.sender_id === user.id
 
     if (isOwn) {
-      // নিজৰ — Delete for everyone (hard delete from DB)
-      if (!confirm('এই মেছেজটো সকলোৰে বাবে মচি দিব নেকি?\n(আপুনি আৰু অন্য লোকে নেদেখিব)')) return
+      if (!confirm(t('chat_confirm_delete_everyone', 'Delete this message for everyone?\n(You and others won\'t see it)'))) return
       const { error } = await supabase.from('messages').delete().eq('id', msg.id)
       if (error) {
-        alert('মচিবলৈ বিফল: ' + error.message)
+        alert(t('chat_delete_failed', 'Failed to delete: ') + error.message)
         return
       }
       setMessages(prev => prev.filter(m => m.id !== msg.id))
     } else {
-      // অন্যৰ — Delete for me (soft delete via deleted_for)
-      if (!confirm('আপোনাৰ দৃশ্যৰ পৰা মচি দিব নেকি?\n(অন্য লোকে আগৰ দৰেই দেখিব)')) return
+      if (!confirm(t('chat_confirm_delete_me', 'Delete from your view?\n(Others will still see it)'))) return
       const newDeletedFor = [...(msg.deleted_for || []), user.id]
       const { error } = await supabase
         .from('messages')
         .update({ deleted_for: newDeletedFor })
         .eq('id', msg.id)
       if (error) {
-        alert('মচিবলৈ বিফল: ' + error.message)
+        alert(t('chat_delete_failed', 'Failed to delete: ') + error.message)
         return
       }
       setMessages(prev => prev.filter(m => m.id !== msg.id))
@@ -724,7 +701,6 @@ export default function Chat({ onClose, targetUser }) {
         .eq('id', msg.id)
 
       if (error) {
-        // kept_at column নাথাকিলে fallback
         if (error.code === '42703' || error.message?.toLowerCase().includes('kept_at')) {
           const { error: e2 } = await supabase
             .from('messages')
@@ -740,7 +716,7 @@ export default function Chat({ onClose, targetUser }) {
       setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, ...updates } : m))
       setActionMsg(null)
     } catch (err) {
-      alert("Failed: " + err.message)
+      alert(t('chat_keep_failed', 'Failed: ') + err.message)
     }
   }
 
@@ -758,7 +734,7 @@ export default function Chat({ onClose, targetUser }) {
       return `[${timeStr}] ${who}${kept}: ${content}`
     })
 
-    const text = `Chat with ${selectedChat.displayName}\nExported: ${new Date().toLocaleString()}\n\n${lines.join('\n')}`
+    const text = `${t('chat_export_title', 'Chat with')} ${selectedChat.displayName}\n${t('chat_exported', 'Exported')}: ${new Date().toLocaleString()}\n\n${lines.join('\n')}`
     const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -768,23 +744,18 @@ export default function Chat({ onClose, targetUser }) {
     URL.revokeObjectURL(url)
   }
 
-  // ═══════════════════════════════════════════════
-  //  RENDER
-  // ═══════════════════════════════════════════════
-
   return (
     <>
       <style>{chatStyles}</style>
       <div className="chat-container">
-        {/* চেট লিষ্ট */}
         <div className={`chat-sidebar ${selectedChat ? 'sidebar-hidden' : ''}`}>
           <div className="chat-header">
-            <h3 style={{ margin: 0, flex: 1 }}>Chats</h3>
-            <button onClick={() => setShowNewChatModal(true)} style={{ background: '#4CAF50', border: 'none', color: 'white', padding: '8px 12px', borderRadius: 4, cursor: 'pointer', fontWeight: 'bold', marginRight: 10 }}>+ New</button>
-            <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer', fontSize: 16 }}>Close</button>
+            <h3 style={{ margin: 0, flex: 1 }}>{t('chat_title', 'Chats')}</h3>
+            <button onClick={() => setShowNewChatModal(true)} style={{ background: '#4CAF50', border: 'none', color: 'white', padding: '8px 12px', borderRadius: 4, cursor: 'pointer', fontWeight: 'bold', marginRight: 10 }}>{t('chat_new', '+ New')}</button>
+            <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer', fontSize: 16 }}>{t('chat_close', 'Close')}</button>
           </div>
           <div style={{ flex: 1, overflowY: 'auto' }}>
-            {loading ? <p style={{ padding: 15, textAlign: 'center' }}>Loading...</p> : chats.length === 0 ? <p style={{ padding: 15, textAlign: 'center', color: '#666' }}>No chats yet.</p> :
+            {loading ? <p style={{ padding: 15, textAlign: 'center' }}>{t('chat_loading', 'Loading...')}</p> : chats.length === 0 ? <p style={{ padding: 15, textAlign: 'center', color: '#666' }}>{t('chat_no_chats', 'No chats yet.')}</p> :
               chats.map(chat => (
                 <div
                   key={chat.id}
@@ -820,10 +791,9 @@ export default function Chat({ onClose, targetUser }) {
           </div>
         </div>
 
-        {/* মেইন চেট ৱিণ্ডো */}
         <div className={`chat-main ${!selectedChat ? 'main-hidden' : ''}`}>
           {!selectedChat ? (
-            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#999' }}>Select a chat</div>
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#999' }}>{t('chat_select', 'Select a chat')}</div>
           ) : (
             <>
               <div className="chat-header" style={{ background: '#075E54' }}>
@@ -838,7 +808,7 @@ export default function Chat({ onClose, targetUser }) {
                 <strong style={{ fontSize: 18, flex: 1 }}>{selectedChat.displayName || 'User Chat'}</strong>
                 <button
                   onClick={exportChat}
-                  title="Export chat as .txt"
+                  title={t('chat_export_btn', 'Export chat as .txt')}
                   style={{ background: 'rgba(255,255,255,0.15)', border: 'none', color: 'white', padding: '6px 10px', borderRadius: 4, cursor: 'pointer', fontSize: 14 }}
                 >
                   ⬇️
@@ -926,7 +896,7 @@ export default function Chat({ onClose, targetUser }) {
                   type="text"
                   value={newMessage}
                   onChange={(e) => setNewMessage(e.target.value)}
-                  placeholder="Message..."
+                  placeholder={t('chat_message_placeholder', 'Message...')}
                   className="chat-input"
                   disabled={uploadingFile}
                 />
@@ -948,15 +918,14 @@ export default function Chat({ onClose, targetUser }) {
           )}
         </div>
 
-        {/* New Chat Modal */}
         {showNewChatModal && (
           <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 }}>
             <div style={{ background: 'white', width: '90%', maxWidth: 400, borderRadius: 10, padding: 20, maxHeight: '80vh', display: 'flex', flexDirection: 'column' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 15 }}>
-                <h3 style={{ margin: 0 }}>New Chat</h3>
+                <h3 style={{ margin: 0 }}>{t('chat_new_chat', 'New Chat')}</h3>
                 <button onClick={() => setShowNewChatModal(false)} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer' }}>X</button>
               </div>
-              <input type="text" placeholder="Search users..." value={userSearch} onChange={(e) => setUserSearch(e.target.value)} style={{ width: '100%', padding: 12, marginBottom: 15, borderRadius: 8, border: '1px solid #ccc', fontSize: 16 }} />
+              <input type="text" placeholder={t('chat_search_users', 'Search users...')} value={userSearch} onChange={(e) => setUserSearch(e.target.value)} style={{ width: '100%', padding: 12, marginBottom: 15, borderRadius: 8, border: '1px solid #ccc', fontSize: 16 }} />
               <div style={{ flex: 1, overflowY: 'auto' }}>
                 {allUsers.filter(u => u.username?.toLowerCase().includes(userSearch.toLowerCase()) || u.full_name?.toLowerCase().includes(userSearch.toLowerCase())).map(u => (
                   <div key={u.id} onClick={() => startNewChat(u)} style={{ padding: 12, borderBottom: '1px solid #eee', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -972,7 +941,6 @@ export default function Chat({ onClose, targetUser }) {
           </div>
         )}
 
-        {/* Action Sheet (Long Press) */}
         {actionMsg && (
           <div
             onClick={() => setActionMsg(null)}
@@ -997,7 +965,7 @@ export default function Chat({ onClose, targetUser }) {
                 padding: '12px 20px', borderBottom: '1px solid #eee',
                 fontSize: 12, color: '#666', background: '#fafafa'
               }}>
-                Actions
+                {t('chat_actions', 'Actions')}
               </div>
 
               {actionMsg.message_type === 'image' && actionMsg.media_url && (
@@ -1009,26 +977,28 @@ export default function Chat({ onClose, targetUser }) {
                     setActionMsg(null)
                   }}
                 >
-                  🔍 Zoom
+                  {t('chat_zoom', '🔍 Zoom')}
                 </button>
               )}
 
               <button className="action-sheet-btn" onClick={() => copyMessage(actionMsg)}>
-                📋 Copy
+                {t('chat_copy', '📋 Copy')}
               </button>
 
               <button className="action-sheet-btn" onClick={() => downloadMessage(actionMsg)}>
-                ⬇️ Download
+                {t('chat_download', '⬇️ Download')}
               </button>
 
               <button className="action-sheet-btn" onClick={() => toggleKeep(actionMsg)}>
-                {actionMsg.is_kept ? '📍 Unkeep' : '📌 Keep (30 days)'}
+                {actionMsg.is_kept
+                  ? t('chat_unkeep', '📍 Unkeep')
+                  : t('chat_keep_30', '📌 Keep (30 days)')}
               </button>
 
               <button className="action-sheet-btn danger" onClick={() => deleteMessage(actionMsg)}>
                 {actionMsg.sender_id === user.id
-                  ? '🗑️ Delete for everyone'
-                  : '🗑️ Delete for me'}
+                  ? t('chat_delete_everyone', '🗑️ Delete for everyone')
+                  : t('chat_delete_me', '🗑️ Delete for me')}
               </button>
 
               <button
@@ -1036,13 +1006,12 @@ export default function Chat({ onClose, targetUser }) {
                 style={{ background: '#f0f0f0', textAlign: 'center', marginTop: 10, color: '#555' }}
                 onClick={() => setActionMsg(null)}
               >
-                Cancel
+                {t('chat_cancel', 'Cancel')}
               </button>
             </div>
           </div>
         )}
 
-        {/* Image Zoom Modal */}
         {zoomedImage && (
           <div
             className="zoom-modal"

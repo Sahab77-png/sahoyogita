@@ -26,11 +26,17 @@ export default function UserDetailsModal({ userId, onClose, onOpenChat, currentU
 
     const load = async () => {
       setLoading(true)
-      const { data: prof } = await supabase
+
+      // .select('*') — profiles টেবুলত কি কি column আছে সেয়া নিৰ্ভৰ নকৰি লোড কৰিব
+      const { data: prof, error: profError } = await supabase
         .from('profiles')
-        .select('id, username, full_name, avatar_url, bio, location, created_at, website, phone')
+        .select('*')
         .eq('id', userId)
-        .single()
+        .maybeSingle()
+
+      if (profError) {
+        console.error("UserDetailsModal profile load error:", profError)
+      }
 
       const { count: postCount } = await supabase
         .from('posts')
@@ -159,9 +165,11 @@ export default function UserDetailsModal({ userId, onClose, onOpenChat, currentU
                 {profile.phone && (
                   <div style={{ fontSize: 13, color: '#555' }}>📞 {profile.phone}</div>
                 )}
-                <div style={{ fontSize: 13, color: '#888' }}>
-                  📅 Joined {new Date(profile.created_at).toLocaleDateString()}
-                </div>
+                {profile.created_at && (
+                  <div style={{ fontSize: 13, color: '#888' }}>
+                    📅 Joined {new Date(profile.created_at).toLocaleDateString()}
+                  </div>
+                )}
               </div>
 
               <div style={{
