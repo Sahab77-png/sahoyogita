@@ -9,7 +9,7 @@ const chatStyles = `
   .chat-main { width: 100%; display: flex; flex-direction: column; background: #e5ddd5; transition: transform 0.3s ease; }
   .chat-header { padding: 15px; background: #0D47A1; color: white; display: flex; align-items: center; gap: 10px; z-index: 10; flex-shrink: 0; position: sticky; top: 0; }
   .chat-messages { flex: 1; padding: 15px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
-  .chat-bubble { max-width: 80%; padding: 10px 14px; border-radius: 15px; font-size: 15px; line-height: 1.4; word-wrap: break-word; position: relative; }
+  .chat-bubble { max-width: 80%; padding: 10px 14px; border-radius: 15px; font-size: 15px; line-height: 1.4; word-wrap: break-word; position: relative; -webkit-touch-callout: none; }
   .chat-bubble-me { background: #dcf8c6; align-self: flex-end; border-bottom-right-radius: 2px; }
   .chat-bubble-other { background: #fff; align-self: flex-start; border-bottom-left-radius: 2px; }
   .chat-input-area { padding: 10px; background: #f0f0f0; display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
@@ -22,7 +22,22 @@ const chatStyles = `
   .keep-btn { position: absolute; top: 4px; right: 4px; background: none; border: none; cursor: pointer; font-size: 13px; opacity: 0.6; padding: 0; line-height: 1; }
   .keep-btn:hover { opacity: 1; }
   @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.1); } 100% { transform: scale(1); } }
-  
+
+  .action-sheet-btn {
+    display: block; width: 100%; padding: 14px 20px; background: white; border: none;
+    border-bottom: 1px solid #f0f0f0; text-align: left; font-size: 16px;
+    cursor: pointer; color: #333; font-family: inherit;
+  }
+  .action-sheet-btn:active { background: #f5f5f5; }
+  .action-sheet-btn:last-child { border-bottom: none; }
+  .action-sheet-btn.danger { color: #e53935; }
+
+  .zoom-modal {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.96);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 2000; touch-action: none; overflow: hidden;
+  }
+
   @media (min-width: 768px) {
     .chat-sidebar { width: 35%; }
     .chat-main { width: 65%; }
@@ -33,16 +48,16 @@ const chatStyles = `
   }
 `;
 
-export default function Chat({ onClose }) {
+export default function Chat({ onClose, targetUser }) {
   const { user } = useAuth()
   const { t } = useTranslation()
-  
+
   const [chats, setChats] = useState([])
   const [selectedChat, setSelectedChat] = useState(null)
   const [messages, setMessages] = useState([])
   const [newMessage, setNewMessage] = useState('')
   const [loading, setLoading] = useState(true)
-  
+
   const [showNewChatModal, setShowNewChatModal] = useState(false)
   const [allUsers, setAllUsers] = useState([])
   const [userSearch, setUserSearch] = useState('')
@@ -52,11 +67,20 @@ export default function Chat({ onClose }) {
   const [isRecording, setIsRecording] = useState(false)
   const mediaRecorderRef = useRef(null)
   const audioChunksRef = useRef([])
-  
+
   const [uploadingFile, setUploadingFile] = useState(false)
   const fileInputRef = useRef(null)
-  
+
   const messagesEndRef = useRef(null)
+
+  // Action sheet + image zoom
+  const [actionMsg, setActionMsg] = useState(null)
+  const [zoomedImage, setZoomedImage] = useState(null)
+  const [zoomScale, setZoomScale] = useState(1)
+  const longPressTimer = useRef(null)
+  const longPressFired = useRef(false)
+  const pinchStartDist = useRef(0)
+  const pinchStartScale = useRef(1)
 
   const scrollToBottom = () => {
     setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100)
@@ -68,7 +92,7 @@ export default function Chat({ onClose }) {
       .select('chat_id')
       .eq('is_read', false)
       .neq('sender_id', user.id)
-    
+
     if (data) {
       const counts = {}
       data.forEach(m => {
@@ -78,7 +102,6 @@ export default function Chat({ onClose }) {
     }
   }
 
-  // Dedup + last message time অনুসৰি sort
   const fetchChats = async () => {
     setLoading(true)
     const { data, error } = await supabase
@@ -102,7 +125,7 @@ export default function Chat({ onClose }) {
         let avatarUrl = null
         let otherUserId = null
         let dedupKey = `group_${item.chat_id}`
-        
+
         if (!item.chats?.is_group) {
           const { data: others } = await supabase
             .from('chat_participants')
@@ -110,7 +133,7 @@ export default function Chat({ onClose }) {
             .eq('chat_id', item.chat_id)
             .neq('user_id', user.id)
             .limit(1)
-          
+
           const other = others?.[0]?.profiles
           otherUserId = others?.[0]?.user_id
           displayName = other?.full_name || other?.username || 'User Chat'
@@ -119,14 +142,14 @@ export default function Chat({ onClose }) {
         } else {
           displayName = item.chats.name || 'Group Chat'
         }
-        
+
         const { data: lastMsg } = await supabase
           .from('messages')
           .select('created_at')
           .eq('chat_id', item.chat_id)
           .order('created_at', { ascending: false })
           .limit(1)
-        
+
         return {
           ...item.chats,
           displayName,
@@ -136,27 +159,27 @@ export default function Chat({ onClose }) {
           lastMessageAt: lastMsg?.[0]?.created_at || item.chats?.created_at || '1970-01-01T00:00:00Z'
         }
       }))
-      
+
       const deduped = {}
       formattedChats.forEach(chat => {
         if (!deduped[chat.dedupKey] || new Date(chat.lastMessageAt) > new Date(deduped[chat.dedupKey].lastMessageAt)) {
           deduped[chat.dedupKey] = chat
         }
       })
-      
-      const sorted = Object.values(deduped).sort((a, b) => 
+
+      const sorted = Object.values(deduped).sort((a, b) =>
         new Date(b.lastMessageAt) - new Date(a.lastMessageAt)
       )
-      
+
       setChats(sorted)
     }
     setLoading(false)
   }
 
-  useEffect(() => { 
+  useEffect(() => {
     fetchChats()
     fetchUnreadCounts()
-    
+
     const interval = setInterval(fetchUnreadCounts, 5000)
     return () => clearInterval(interval)
   }, [])
@@ -174,62 +197,70 @@ export default function Chat({ onClose }) {
 
   const startNewChat = async (targetUser) => {
     setShowNewChatModal(false)
-    
+
     const { data: myNonGroupChats } = await supabase
       .from('chat_participants')
       .select('chat_id, chats!inner(is_group)')
       .eq('user_id', user.id)
       .eq('chats.is_group', false)
-    
+
     if (myNonGroupChats && myNonGroupChats.length > 0) {
       const chatIds = myNonGroupChats.map(c => c.chat_id)
-      
+
       const { data: existing } = await supabase
         .from('chat_participants')
         .select('chat_id')
         .eq('user_id', targetUser.id)
         .in('chat_id', chatIds)
         .limit(1)
-      
+
       if (existing && existing.length > 0) {
         await fetchChats()
-        openChat({ 
-          id: existing[0].chat_id, 
+        openChat({
+          id: existing[0].chat_id,
           displayName: targetUser.full_name || targetUser.username,
           avatarUrl: targetUser.avatar_url || null
         })
         return
       }
     }
-    
+
     const newChatId = crypto.randomUUID()
     const { error: chatError } = await supabase.from('chats').insert({ id: newChatId, is_group: false })
     if (chatError) { alert("Error: " + chatError.message); return }
-    
+
     const { error: partError } = await supabase.from('chat_participants').insert([
-      { chat_id: newChatId, user_id: user.id }, 
+      { chat_id: newChatId, user_id: user.id },
       { chat_id: newChatId, user_id: targetUser.id }
     ])
     if (partError) { alert("Error: " + partError.message); return }
-    
+
     await fetchChats()
-    openChat({ 
-      id: newChatId, 
+    openChat({
+      id: newChatId,
       displayName: targetUser.full_name || targetUser.username,
       avatarUrl: targetUser.avatar_url || null
     })
   }
 
+  // targetUser দি আহিলে auto open chat
+  useEffect(() => {
+    if (targetUser && targetUser.id) {
+      startNewChat(targetUser)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetUser?.id])
+
   const openChat = async (chat) => {
     setSelectedChat(chat)
-    
+
     await supabase
       .from('messages')
       .update({ is_read: true })
       .eq('chat_id', chat.id)
       .eq('is_read', false)
       .neq('sender_id', user.id)
-    
+
     setUnreadCounts(prev => {
       const next = { ...prev }
       delete next[chat.id]
@@ -237,14 +268,49 @@ export default function Chat({ onClose }) {
     })
   }
 
+  // ─────────────────────────────────────────────
+  // ৩০ দিনৰ auto-delete kept messages
+  // ─────────────────────────────────────────────
+  const cleanupExpiredKept = async (data) => {
+    const now = Date.now()
+    const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000
+
+    const expired = data.filter(m => {
+      if (!m.is_kept) return false
+      const keepTime = m.kept_at
+        ? new Date(m.kept_at).getTime()
+        : new Date(m.created_at).getTime()
+      return now - keepTime > THIRTY_DAYS
+    })
+
+    if (expired.length > 0) {
+      const ids = expired.map(m => m.id)
+      const { error } = await supabase.from('messages').delete().in('id', ids)
+      if (error) {
+        console.warn("Auto-delete kept failed:", error.message)
+        return data
+      }
+    }
+
+    const expiredIds = new Set(expired.map(m => m.id))
+    return data.filter(m => !expiredIds.has(m.id))
+  }
+
+  // ─────────────────────────────────────────────
+  // Messages load — deleted_for filter সহ
+  // ─────────────────────────────────────────────
   const fetchMessages = async (chatId) => {
     const { data, error } = await supabase
       .from('messages')
       .select('*, profiles(username, avatar_url)')
       .eq('chat_id', chatId)
       .order('created_at', { ascending: true })
+
     if (!error && data) {
-      setMessages(data)
+      // deleted_for ত মোৰ user.id থাকিলে সেইটো মোৰ বাবে মচি দিয়া — hide
+      const visible = data.filter(m => !m.deleted_for?.includes(user.id))
+      const cleaned = await cleanupExpiredKept(visible)
+      setMessages(cleaned)
       scrollToBottom()
     }
   }
@@ -254,8 +320,8 @@ export default function Chat({ onClose }) {
     fetchMessages(selectedChat.id)
 
     const channel = supabase.channel(`chat_${selectedChat.id}`)
-      .on('postgres_changes', 
-        { event: 'INSERT', schema: 'public', table: 'messages', filter: `chat_id=eq.${selectedChat.id}` }, 
+      .on('postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'messages', filter: `chat_id=eq.${selectedChat.id}` },
         payload => {
           supabase.from('messages')
             .select('*, profiles(username, avatar_url)')
@@ -263,12 +329,15 @@ export default function Chat({ onClose }) {
             .single()
             .then(({ data }) => {
               if (data) {
+                // deleted_for ত মোৰ user.id থাকিলে দেখুৱাব নালাগে
+                if (data.deleted_for?.includes(user.id)) return
+
                 setMessages(prev => {
                   if (prev.some(m => m.id === data.id)) return prev
                   return [...prev, data]
                 })
                 scrollToBottom()
-                
+
                 if (data.sender_id !== user.id) {
                   supabase.from('messages').update({ is_read: true }).eq('id', data.id).then(() => {})
                 }
@@ -285,11 +354,14 @@ export default function Chat({ onClose }) {
         .select('*, profiles(username, avatar_url)')
         .eq('chat_id', selectedChat.id)
         .order('created_at', { ascending: true })
+
       if (data) {
+        const visible = data.filter(m => !m.deleted_for?.includes(user.id))
+        const cleaned = await cleanupExpiredKept(visible)
         setMessages(prev => {
-          if (data.length !== prev.length) {
+          if (cleaned.length !== prev.length) {
             scrollToBottom()
-            return data
+            return cleaned
           }
           return prev
         })
@@ -308,15 +380,15 @@ export default function Chat({ onClose }) {
     const msg = newMessage.trim()
     setNewMessage('')
     const tempId = crypto.randomUUID()
-    
-    setMessages(prev => [...prev, { 
-      id: tempId, chat_id: selectedChat.id, sender_id: user.id, 
-      content: msg, message_type: 'text', 
-      created_at: new Date().toISOString(), 
-      profiles: { username: user.user_metadata?.username || 'Me' } 
+
+    setMessages(prev => [...prev, {
+      id: tempId, chat_id: selectedChat.id, sender_id: user.id,
+      content: msg, message_type: 'text',
+      created_at: new Date().toISOString(),
+      profiles: { username: user.user_metadata?.username || 'Me' }
     }])
     scrollToBottom()
-    
+
     const { error } = await supabase.from('messages').insert({
       chat_id: selectedChat.id,
       sender_id: user.id,
@@ -324,7 +396,7 @@ export default function Chat({ onClose }) {
       message_type: 'text',
       is_read: false
     })
-    
+
     if (error) {
       alert("মেছেজ পঠিয়াবলৈ বিফল: " + error.message)
       setMessages(prev => prev.filter(m => m.id !== tempId))
@@ -336,15 +408,15 @@ export default function Chat({ onClose }) {
   const startRecording = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      
+
       const preferredType = MediaRecorder.isTypeSupported('audio/webm')
         ? 'audio/webm'
         : (MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '')
-      
+
       mediaRecorderRef.current = preferredType
         ? new MediaRecorder(stream, { mimeType: preferredType })
         : new MediaRecorder(stream)
-        
+
       audioChunksRef.current = []
 
       mediaRecorderRef.current.ondataavailable = event => {
@@ -356,7 +428,7 @@ export default function Chat({ onClose }) {
         const ext = mimeType.includes('mp4') ? 'mp4' : 'webm'
         const audioBlob = new Blob(audioChunksRef.current, { type: mimeType })
         stream.getTracks().forEach(track => track.stop())
-        
+
         if (audioBlob.size < 1000) {
           alert("ৰেকৰ্ডিং অতি সৰু হৈছে। পুনৰ চেষ্টা কৰক।")
           return
@@ -381,13 +453,13 @@ export default function Chat({ onClose }) {
 
   const uploadVoiceNote = async (audioBlob, mimeType, ext) => {
     if (!selectedChat) return
-    
+
     const tempId = crypto.randomUUID()
-    setMessages(prev => [...prev, { 
-      id: tempId, chat_id: selectedChat.id, sender_id: user.id, 
-      content: 'Sending audio...', message_type: 'audio', 
-      created_at: new Date().toISOString(), 
-      profiles: { username: user.user_metadata?.username || 'Me' } 
+    setMessages(prev => [...prev, {
+      id: tempId, chat_id: selectedChat.id, sender_id: user.id,
+      content: 'Sending audio...', message_type: 'audio',
+      created_at: new Date().toISOString(),
+      profiles: { username: user.user_metadata?.username || 'Me' }
     }])
     scrollToBottom()
 
@@ -410,7 +482,7 @@ export default function Chat({ onClose }) {
       if (!uploadRes.ok) throw new Error('Upload failed')
 
       const mediaUrl = `${import.meta.env.VITE_R2_PUBLIC_URL}/${fileName}`
-      
+
       const { error: dbError } = await supabase.from('messages').insert({
         chat_id: selectedChat.id,
         sender_id: user.id,
@@ -420,7 +492,7 @@ export default function Chat({ onClose }) {
         is_read: false
       })
       if (dbError) throw new Error(dbError.message)
-      
+
       setMessages(prev => prev.filter(m => m.id !== tempId))
       await fetchMessages(selectedChat.id)
       await fetchChats()
@@ -443,24 +515,24 @@ export default function Chat({ onClose }) {
 
     setUploadingFile(true)
     const tempId = crypto.randomUUID()
-    
+
     const ext = (file.name.split('.').pop() || '').toLowerCase()
     let messageType = 'document'
     if (file.type.startsWith('image/') || ['jpg','jpeg','png','webp','gif'].includes(ext)) messageType = 'image'
     else if (file.type.startsWith('audio/') || ['mp3','wav','ogg','m4a'].includes(ext)) messageType = 'audio'
     else if (file.type.startsWith('video/') || ['mp4','webm','mov'].includes(ext)) messageType = 'video'
 
-    setMessages(prev => [...prev, { 
-      id: tempId, chat_id: selectedChat.id, sender_id: user.id, 
-      content: `📎 ${file.name}`, message_type: messageType, 
-      created_at: new Date().toISOString(), 
-      profiles: { username: user.user_metadata?.username || 'Me' } 
+    setMessages(prev => [...prev, {
+      id: tempId, chat_id: selectedChat.id, sender_id: user.id,
+      content: `📎 ${file.name}`, message_type: messageType,
+      created_at: new Date().toISOString(),
+      profiles: { username: user.user_metadata?.username || 'Me' }
     }])
     scrollToBottom()
 
     try {
       const fileName = `${user.id}/chat_file_${Date.now()}.${ext || 'bin'}`
-      
+
       const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/generate-r2-upload-url`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}` },
@@ -477,7 +549,7 @@ export default function Chat({ onClose }) {
       if (!uploadRes.ok) throw new Error('Upload failed')
 
       const mediaUrl = `${import.meta.env.VITE_R2_PUBLIC_URL}/${fileName}`
-      
+
       const { error: dbError } = await supabase.from('messages').insert({
         chat_id: selectedChat.id,
         sender_id: user.id,
@@ -487,7 +559,7 @@ export default function Chat({ onClose }) {
         is_read: false
       })
       if (dbError) throw new Error(dbError.message)
-      
+
       setMessages(prev => prev.filter(m => m.id !== tempId))
       await fetchMessages(selectedChat.id)
       await fetchChats()
@@ -500,21 +572,176 @@ export default function Chat({ onClose }) {
     }
   }
 
-  // ==========================================
-  // নতুন: Keep toggle + Export
-  // ==========================================
+  // ═══════════════════════════════════════════════
+  //  LONG PRESS  →  ACTION MENU
+  // ═══════════════════════════════════════════════
+
+  const isTempMessage = (msg) =>
+    msg.content === 'Sending audio...' ||
+    (msg.content?.startsWith('📎') && !msg.media_url)
+
+  const cancelLongPress = () => {
+    if (longPressTimer.current) {
+      clearTimeout(longPressTimer.current)
+      longPressTimer.current = null
+    }
+  }
+
+  const startLongPress = (msg) => {
+    if (isTempMessage(msg)) return
+    longPressFired.current = false
+    cancelLongPress()
+    longPressTimer.current = setTimeout(() => {
+      longPressFired.current = true
+      setActionMsg(msg)
+      if (navigator.vibrate) navigator.vibrate(50)
+      setTimeout(() => { longPressFired.current = false }, 500)
+    }, 500)
+  }
+
+  const handleBubbleTouchStart = (msg) => startLongPress(msg)
+  const handleBubbleTouchEnd = () => cancelLongPress()
+  const handleBubbleTouchMove = () => cancelLongPress()
+
+  const handleBubbleContextMenu = (e, msg) => {
+    e.preventDefault()
+    if (isTempMessage(msg)) return
+    cancelLongPress()
+    setActionMsg(msg)
+  }
+
+  const handleImageClick = (url, e) => {
+    if (longPressFired.current) {
+      e.preventDefault()
+      e.stopPropagation()
+      return
+    }
+    setZoomedImage(url)
+    setZoomScale(1)
+  }
+
+  // ═══════════════════════════════════════════════
+  //  ACTIONS — Copy / Download / Keep / Delete
+  // ═══════════════════════════════════════════════
+
+  const copyMessage = async (msg) => {
+    let text = ''
+    if (msg.message_type === 'text') {
+      text = msg.content || ''
+    } else if (msg.media_url) {
+      text = msg.media_url
+    } else {
+      text = msg.content || ''
+    }
+    try {
+      await navigator.clipboard.writeText(text)
+      setActionMsg(null)
+      alert('কপি হৈছে ✓')
+    } catch {
+      alert('কপি কৰিবলৈ বিফল')
+    }
+  }
+
+  const downloadMessage = async (msg) => {
+    try {
+      if (msg.media_url) {
+        const res = await fetch(msg.media_url)
+        if (!res.ok) throw new Error('Fetch failed')
+        const blob = await res.blob()
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        const ext = msg.media_url.split('?')[0].split('.').pop() || 'bin'
+        let name = msg.content || `download_${msg.id}`
+        if (!name.includes('.')) name += `.${ext}`
+        a.download = name
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        URL.revokeObjectURL(url)
+      } else {
+        const blob = new Blob([msg.content || ''], { type: 'text/plain;charset=utf-8' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `message_${msg.id}.txt`
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        URL.revokeObjectURL(url)
+      }
+      setActionMsg(null)
+    } catch (err) {
+      if (msg.media_url) window.open(msg.media_url, '_blank')
+      setActionMsg(null)
+    }
+  }
+
+  // ═══════════════════════════════════════════════
+  //  DELETE — for everyone (own) / for me (others)
+  // ═══════════════════════════════════════════════
+  const deleteMessage = async (msg) => {
+    const isOwn = msg.sender_id === user.id
+
+    if (isOwn) {
+      // নিজৰ — Delete for everyone (hard delete from DB)
+      if (!confirm('এই মেছেজটো সকলোৰে বাবে মচি দিব নেকি?\n(আপুনি আৰু অন্য লোকে নেদেখিব)')) return
+      const { error } = await supabase.from('messages').delete().eq('id', msg.id)
+      if (error) {
+        alert('মচিবলৈ বিফল: ' + error.message)
+        return
+      }
+      setMessages(prev => prev.filter(m => m.id !== msg.id))
+    } else {
+      // অন্যৰ — Delete for me (soft delete via deleted_for)
+      if (!confirm('আপোনাৰ দৃশ্যৰ পৰা মচি দিব নেকি?\n(অন্য লোকে আগৰ দৰেই দেখিব)')) return
+      const newDeletedFor = [...(msg.deleted_for || []), user.id]
+      const { error } = await supabase
+        .from('messages')
+        .update({ deleted_for: newDeletedFor })
+        .eq('id', msg.id)
+      if (error) {
+        alert('মচিবলৈ বিফল: ' + error.message)
+        return
+      }
+      setMessages(prev => prev.filter(m => m.id !== msg.id))
+    }
+    setActionMsg(null)
+  }
 
   const toggleKeep = async (msg) => {
     const newVal = !msg.is_kept
-    const { error } = await supabase
-      .from('messages')
-      .update({ is_kept: newVal })
-      .eq('id', msg.id)
-    if (error) {
-      alert("Failed: " + error.message)
-      return
+    const now = new Date().toISOString()
+    let updates = { is_kept: newVal }
+
+    try {
+      if (newVal) updates.kept_at = now
+      else updates.kept_at = null
+
+      const { error } = await supabase
+        .from('messages')
+        .update(updates)
+        .eq('id', msg.id)
+
+      if (error) {
+        // kept_at column নাথাকিলে fallback
+        if (error.code === '42703' || error.message?.toLowerCase().includes('kept_at')) {
+          const { error: e2 } = await supabase
+            .from('messages')
+            .update({ is_kept: newVal })
+            .eq('id', msg.id)
+          if (e2) throw e2
+          updates = { is_kept: newVal }
+        } else {
+          throw error
+        }
+      }
+
+      setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, ...updates } : m))
+      setActionMsg(null)
+    } catch (err) {
+      alert("Failed: " + err.message)
     }
-    setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, is_kept: newVal } : m))
   }
 
   const exportChat = () => {
@@ -541,168 +768,187 @@ export default function Chat({ onClose }) {
     URL.revokeObjectURL(url)
   }
 
+  // ═══════════════════════════════════════════════
+  //  RENDER
+  // ═══════════════════════════════════════════════
+
   return (
     <>
       <style>{chatStyles}</style>
       <div className="chat-container">
         {/* চেট লিষ্ট */}
         <div className={`chat-sidebar ${selectedChat ? 'sidebar-hidden' : ''}`}>
-           <div className="chat-header">
-              <h3 style={{ margin: 0, flex: 1 }}>Chats</h3>
-              <button onClick={() => setShowNewChatModal(true)} style={{ background: '#4CAF50', border: 'none', color: 'white', padding: '8px 12px', borderRadius: 4, cursor: 'pointer', fontWeight: 'bold', marginRight: 10 }}>+ New</button>
-              <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer', fontSize: 16 }}>Close</button>
-           </div>
-           <div style={{ flex: 1, overflowY: 'auto' }}>
-             {loading ? <p style={{ padding: 15, textAlign: 'center' }}>Loading...</p> : chats.length === 0 ? <p style={{ padding: 15, textAlign: 'center', color: '#666' }}>No chats yet.</p> : 
-               chats.map(chat => (
-                 <div 
-                   key={chat.id} 
-                   onClick={() => openChat(chat)} 
-                   style={{ padding: 15, borderBottom: '1px solid #eee', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
-                 >
-                   {chat.avatarUrl ? (
-                     <img 
-                       src={chat.avatarUrl} 
-                       alt={chat.displayName}
-                       style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover', marginRight: 15 }}
-                     />
-                   ) : (
-                     <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#4CAF50', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', marginRight: 15, fontWeight: 'bold' }}>
-                       {(chat.displayName?.[0] || 'U').toUpperCase()}
-                     </div>
-                   )}
-                   <strong style={{ fontSize: 16, flex: 1 }}>{chat.displayName || 'User Chat'}</strong>
-                   
-                   {unreadCounts[chat.id] > 0 && (
-                     <span style={{ 
-                       background: '#25D366', color: 'white', 
-                       borderRadius: 10, padding: '2px 8px', 
-                       fontSize: 12, fontWeight: 'bold',
-                       minWidth: 20, textAlign: 'center'
-                     }}>
-                       {unreadCounts[chat.id]}
-                     </span>
-                   )}
-                 </div>
-               ))
-             }
-           </div>
+          <div className="chat-header">
+            <h3 style={{ margin: 0, flex: 1 }}>Chats</h3>
+            <button onClick={() => setShowNewChatModal(true)} style={{ background: '#4CAF50', border: 'none', color: 'white', padding: '8px 12px', borderRadius: 4, cursor: 'pointer', fontWeight: 'bold', marginRight: 10 }}>+ New</button>
+            <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer', fontSize: 16 }}>Close</button>
+          </div>
+          <div style={{ flex: 1, overflowY: 'auto' }}>
+            {loading ? <p style={{ padding: 15, textAlign: 'center' }}>Loading...</p> : chats.length === 0 ? <p style={{ padding: 15, textAlign: 'center', color: '#666' }}>No chats yet.</p> :
+              chats.map(chat => (
+                <div
+                  key={chat.id}
+                  onClick={() => openChat(chat)}
+                  style={{ padding: 15, borderBottom: '1px solid #eee', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+                >
+                  {chat.avatarUrl ? (
+                    <img
+                      src={chat.avatarUrl}
+                      alt={chat.displayName}
+                      style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover', marginRight: 15 }}
+                    />
+                  ) : (
+                    <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#4CAF50', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', marginRight: 15, fontWeight: 'bold' }}>
+                      {(chat.displayName?.[0] || 'U').toUpperCase()}
+                    </div>
+                  )}
+                  <strong style={{ fontSize: 16, flex: 1 }}>{chat.displayName || 'User Chat'}</strong>
+
+                  {unreadCounts[chat.id] > 0 && (
+                    <span style={{
+                      background: '#25D366', color: 'white',
+                      borderRadius: 10, padding: '2px 8px',
+                      fontSize: 12, fontWeight: 'bold',
+                      minWidth: 20, textAlign: 'center'
+                    }}>
+                      {unreadCounts[chat.id]}
+                    </span>
+                  )}
+                </div>
+              ))
+            }
+          </div>
         </div>
 
         {/* মেইন চেট ৱিণ্ডো */}
         <div className={`chat-main ${!selectedChat ? 'main-hidden' : ''}`}>
-           {!selectedChat ? (
-              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#999' }}>Select a chat</div>
-           ) : (
-              <>
-                 <div className="chat-header" style={{ background: '#075E54' }}>
-                    <button onClick={() => setSelectedChat(null)} style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer', fontSize: 24, marginRight: 10 }}>←</button>
-                    {selectedChat.avatarUrl && (
-                      <img 
-                        src={selectedChat.avatarUrl} 
-                        alt={selectedChat.displayName}
-                        style={{ width: 36, height: 36, borderRadius: '50%', objectFit: 'cover', marginRight: 8 }}
-                      />
-                    )}
-                    <strong style={{ fontSize: 18, flex: 1 }}>{selectedChat.displayName || 'User Chat'}</strong>
-                    {/* নতুন: Export বুটাম */}
-                    <button
-                      onClick={exportChat}
-                      title="Export chat as .txt"
-                      style={{ background: 'rgba(255,255,255,0.15)', border: 'none', color: 'white', padding: '6px 10px', borderRadius: 4, cursor: 'pointer', fontSize: 14 }}
+          {!selectedChat ? (
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#999' }}>Select a chat</div>
+          ) : (
+            <>
+              <div className="chat-header" style={{ background: '#075E54' }}>
+                <button onClick={() => setSelectedChat(null)} style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer', fontSize: 24, marginRight: 10 }}>←</button>
+                {selectedChat.avatarUrl && (
+                  <img
+                    src={selectedChat.avatarUrl}
+                    alt={selectedChat.displayName}
+                    style={{ width: 36, height: 36, borderRadius: '50%', objectFit: 'cover', marginRight: 8 }}
+                  />
+                )}
+                <strong style={{ fontSize: 18, flex: 1 }}>{selectedChat.displayName || 'User Chat'}</strong>
+                <button
+                  onClick={exportChat}
+                  title="Export chat as .txt"
+                  style={{ background: 'rgba(255,255,255,0.15)', border: 'none', color: 'white', padding: '6px 10px', borderRadius: 4, cursor: 'pointer', fontSize: 14 }}
+                >
+                  ⬇️
+                </button>
+              </div>
+
+              <div className="chat-messages">
+                {messages.map(msg => {
+                  const isMe = msg.sender_id === user.id;
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`chat-bubble ${isMe ? 'chat-bubble-me' : 'chat-bubble-other'}`}
+                      onTouchStart={() => handleBubbleTouchStart(msg)}
+                      onTouchEnd={handleBubbleTouchEnd}
+                      onTouchMove={handleBubbleTouchMove}
+                      onContextMenu={(e) => handleBubbleContextMenu(e, msg)}
                     >
-                      ⬇️
-                    </button>
-                 </div>
-
-                 <div className="chat-messages">
-                    {messages.map(msg => {
-                      const isMe = msg.sender_id === user.id;
-                      return (
-                        <div key={msg.id} className={`chat-bubble ${isMe ? 'chat-bubble-me' : 'chat-bubble-other'}`}>
-                           {/* নতুন: Keep বুটাম */}
-                           <button
-                             className="keep-btn"
-                             onClick={() => toggleKeep(msg)}
-                             title={msg.is_kept ? 'Kept forever' : 'Keep this message'}
-                           >
-                             {msg.is_kept ? '📌' : '📍'}
-                           </button>
-
-                           {msg.message_type === 'audio' && msg.media_url ? (
-                             <audio controls src={msg.media_url} style={{ width: '220px', height: 40 }} preload="none" />
-                           ) : msg.message_type === 'image' && msg.media_url ? (
-                             <img 
-                              src={msg.media_url} 
-                              alt={msg.content} 
-                              style={{ maxWidth: '220px', borderRadius: 8, display: 'block' }}
-                              onError={(e) => { e.target.style.display = 'none' }}
-                            />
-                           ) : (msg.message_type === 'document' || msg.message_type === 'video') && msg.media_url ? (
-                             <a 
-                              href={msg.media_url} 
-                              target="_blank" 
-                              rel="noopener noreferrer"
-                              style={{ color: '#0066cc', textDecoration: 'underline', wordBreak: 'break-all' }}
-                             >
-                               📄 {msg.content}
-                             </a>
-                           ) : (
-                             <div style={{ fontSize: 15 }}>{msg.content}</div>
-                           )}
-                           <div style={{ fontSize: 10, color: '#888', textAlign: 'right', marginTop: 5 }}>
-                             {new Date(msg.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
-                           </div>
-                        </div>
-                      )
-                    })}
-                    <div ref={messagesEndRef} />
-                 </div>
-
-                 <form onSubmit={sendMessage} className="chat-input-area">
-                    <input 
-                      type="file" 
-                      ref={fileInputRef}
-                      onChange={handleFileSelect}
-                      accept="image/*,audio/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv"
-                      style={{ display: 'none' }}
-                    />
-                    
-                    <button 
-                      type="button" 
-                      className="file-btn"
-                      onClick={() => fileInputRef.current?.click()}
-                      disabled={uploadingFile || isRecording}
-                    >
-                      {uploadingFile ? '⏳' : '📎'}
-                    </button>
-
-                    <input 
-                      type="text" 
-                      value={newMessage} 
-                      onChange={(e) => setNewMessage(e.target.value)} 
-                      placeholder="Message..." 
-                      className="chat-input"
-                      disabled={uploadingFile}
-                    />
-                    
-                    {newMessage.trim() ? (
-                      <button type="submit" className="chat-send-btn" disabled={uploadingFile}>➤</button>
-                    ) : (
-                      <button 
-                        type="button" 
-                        className={`mic-btn ${isRecording ? 'recording' : ''}`} 
-                        onClick={isRecording ? stopRecording : startRecording}
-                        disabled={uploadingFile}
+                      <button
+                        className="keep-btn"
+                        onClick={() => toggleKeep(msg)}
+                        title={msg.is_kept ? 'Kept (30 days left)' : 'Keep this message'}
                       >
-                        {isRecording ? '⏹️' : '🎤'}
+                        {msg.is_kept ? '📌' : '📍'}
                       </button>
-                    )}
-                 </form>
-              </>
-           )}
+
+                      {msg.message_type === 'audio' && msg.media_url ? (
+                        <audio controls src={msg.media_url} style={{ width: '220px', height: 40 }} preload="none" />
+                      ) : msg.message_type === 'image' && msg.media_url ? (
+                        <img
+                          src={msg.media_url}
+                          alt={msg.content}
+                          style={{ maxWidth: '220px', borderRadius: 8, display: 'block', cursor: 'zoom-in' }}
+                          onClick={(e) => handleImageClick(msg.media_url, e)}
+                          onError={(e) => { e.target.style.display = 'none' }}
+                        />
+                      ) : msg.message_type === 'video' && msg.media_url ? (
+                        <video
+                          src={msg.media_url}
+                          controls
+                          style={{ maxWidth: '220px', borderRadius: 8, display: 'block' }}
+                          preload="metadata"
+                        />
+                      ) : msg.message_type === 'document' && msg.media_url ? (
+                        <a
+                          href={msg.media_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: '#0066cc', textDecoration: 'underline', wordBreak: 'break-all' }}
+                        >
+                          📄 {msg.content}
+                        </a>
+                      ) : (
+                        <div style={{ fontSize: 15 }}>{msg.content}</div>
+                      )}
+                      <div style={{ fontSize: 10, color: '#888', textAlign: 'right', marginTop: 5 }}>
+                        {new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        {msg.is_kept && ' 📌'}
+                      </div>
+                    </div>
+                  )
+                })}
+                <div ref={messagesEndRef} />
+              </div>
+
+              <form onSubmit={sendMessage} className="chat-input-area">
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  onChange={handleFileSelect}
+                  accept="image/*,audio/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv"
+                  style={{ display: 'none' }}
+                />
+
+                <button
+                  type="button"
+                  className="file-btn"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploadingFile || isRecording}
+                >
+                  {uploadingFile ? '⏳' : '📎'}
+                </button>
+
+                <input
+                  type="text"
+                  value={newMessage}
+                  onChange={(e) => setNewMessage(e.target.value)}
+                  placeholder="Message..."
+                  className="chat-input"
+                  disabled={uploadingFile}
+                />
+
+                {newMessage.trim() ? (
+                  <button type="submit" className="chat-send-btn" disabled={uploadingFile}>➤</button>
+                ) : (
+                  <button
+                    type="button"
+                    className={`mic-btn ${isRecording ? 'recording' : ''}`}
+                    onClick={isRecording ? stopRecording : startRecording}
+                    disabled={uploadingFile}
+                  >
+                    {isRecording ? '⏹️' : '🎤'}
+                  </button>
+                )}
+              </form>
+            </>
+          )}
         </div>
 
+        {/* New Chat Modal */}
         {showNewChatModal && (
           <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 }}>
             <div style={{ background: 'white', width: '90%', maxWidth: 400, borderRadius: 10, padding: 20, maxHeight: '80vh', display: 'flex', flexDirection: 'column' }}>
@@ -722,6 +968,155 @@ export default function Chat({ onClose }) {
                   </div>
                 ))}
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Action Sheet (Long Press) */}
+        {actionMsg && (
+          <div
+            onClick={() => setActionMsg(null)}
+            style={{
+              position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
+              display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
+              zIndex: 1500
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                background: 'white', width: '100%', maxWidth: 420,
+                borderTopLeftRadius: 16, borderTopRightRadius: 16,
+                paddingBottom: 20, overflow: 'hidden',
+                animation: 'slideUp 0.15s ease-out'
+              }}
+            >
+              <style>{`@keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }`}</style>
+
+              <div style={{
+                padding: '12px 20px', borderBottom: '1px solid #eee',
+                fontSize: 12, color: '#666', background: '#fafafa'
+              }}>
+                Actions
+              </div>
+
+              {actionMsg.message_type === 'image' && actionMsg.media_url && (
+                <button
+                  className="action-sheet-btn"
+                  onClick={() => {
+                    setZoomedImage(actionMsg.media_url)
+                    setZoomScale(1)
+                    setActionMsg(null)
+                  }}
+                >
+                  🔍 Zoom
+                </button>
+              )}
+
+              <button className="action-sheet-btn" onClick={() => copyMessage(actionMsg)}>
+                📋 Copy
+              </button>
+
+              <button className="action-sheet-btn" onClick={() => downloadMessage(actionMsg)}>
+                ⬇️ Download
+              </button>
+
+              <button className="action-sheet-btn" onClick={() => toggleKeep(actionMsg)}>
+                {actionMsg.is_kept ? '📍 Unkeep' : '📌 Keep (30 days)'}
+              </button>
+
+              <button className="action-sheet-btn danger" onClick={() => deleteMessage(actionMsg)}>
+                {actionMsg.sender_id === user.id
+                  ? '🗑️ Delete for everyone'
+                  : '🗑️ Delete for me'}
+              </button>
+
+              <button
+                className="action-sheet-btn"
+                style={{ background: '#f0f0f0', textAlign: 'center', marginTop: 10, color: '#555' }}
+                onClick={() => setActionMsg(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Image Zoom Modal */}
+        {zoomedImage && (
+          <div
+            className="zoom-modal"
+            onClick={() => { setZoomedImage(null); setZoomScale(1) }}
+            onTouchStart={(e) => {
+              if (e.touches.length === 2) {
+                const dx = e.touches[0].clientX - e.touches[1].clientX
+                const dy = e.touches[0].clientY - e.touches[1].clientY
+                pinchStartDist.current = Math.sqrt(dx * dx + dy * dy)
+                pinchStartScale.current = zoomScale
+              }
+            }}
+            onTouchMove={(e) => {
+              if (e.touches.length === 2 && pinchStartDist.current > 0) {
+                const dx = e.touches[0].clientX - e.touches[1].clientX
+                const dy = e.touches[0].clientY - e.touches[1].clientY
+                const dist = Math.sqrt(dx * dx + dy * dy)
+                const scale = (dist / pinchStartDist.current) * pinchStartScale.current
+                setZoomScale(Math.max(1, Math.min(5, scale)))
+              }
+            }}
+            onTouchEnd={() => { pinchStartDist.current = 0 }}
+          >
+            <img
+              src={zoomedImage}
+              alt="Zoomed"
+              draggable={false}
+              style={{
+                maxWidth: '100%', maxHeight: '100%', objectFit: 'contain',
+                transform: `scale(${zoomScale})`,
+                transition: pinchStartDist.current > 0 ? 'none' : 'transform 0.2s ease-out',
+                userSelect: 'none', WebkitUserDrag: 'none'
+              }}
+              onClick={(e) => {
+                e.stopPropagation()
+                setZoomScale(prev => prev === 1 ? 2.5 : 1)
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation()
+                setZoomScale(prev => prev === 1 ? 2.5 : 1)
+              }}
+            />
+
+            <button
+              onClick={(e) => { e.stopPropagation(); setZoomedImage(null); setZoomScale(1) }}
+              style={{
+                position: 'absolute', top: 20, right: 20,
+                background: 'rgba(255,255,255,0.2)', border: 'none',
+                color: 'white', fontSize: 20, width: 44, height: 44,
+                borderRadius: '50%', cursor: 'pointer', display: 'flex',
+                alignItems: 'center', justifyContent: 'center'
+              }}
+            >✕</button>
+
+            <div style={{
+              position: 'absolute', bottom: 30, left: 0, right: 0,
+              display: 'flex', justifyContent: 'center', gap: 10
+            }}>
+              <button
+                onClick={(e) => { e.stopPropagation(); setZoomScale(prev => Math.max(1, prev - 0.5)) }}
+                style={{
+                  background: 'rgba(255,255,255,0.2)', border: 'none',
+                  color: 'white', fontSize: 22, width: 44, height: 44,
+                  borderRadius: '50%', cursor: 'pointer'
+                }}
+              >−</button>
+              <button
+                onClick={(e) => { e.stopPropagation(); setZoomScale(prev => Math.min(5, prev + 0.5)) }}
+                style={{
+                  background: 'rgba(255,255,255,0.2)', border: 'none',
+                  color: 'white', fontSize: 22, width: 44, height: 44,
+                  borderRadius: '50%', cursor: 'pointer'
+                }}
+              >+</button>
             </div>
           </div>
         )}

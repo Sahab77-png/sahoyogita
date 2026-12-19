@@ -4,20 +4,23 @@ import { useAuth } from '../context/AuthContext'
 import UploadForm from '../components/UploadForm'
 import PostCard from '../components/PostCard'
 import AdBanner from '../components/AdBanner'
+import UserDetailsModal from '../components/UserDetailsModal'
 import { useTranslation } from 'react-i18next'
 
 const POSTS_PER_PAGE = 10;
 
-export default function Feed({ onOpenProfile, onOpenChat }) { 
+export default function Feed({ onOpenProfile, onOpenChat }) {
   const { user, signOut } = useAuth()
   const { t } = useTranslation()
-  
+
   const [posts, setPosts] = useState([])
   const [loading, setLoading] = useState(true)
   const [hasMore, setHasMore] = useState(true)
   const [page, setPage] = useState(0)
   const [unreadTotal, setUnreadTotal] = useState(0)
-  
+
+  const [detailsUserId, setDetailsUserId] = useState(null)
+
   const observer = useRef()
 
   const fetchPosts = async (currentPage) => {
@@ -50,7 +53,7 @@ export default function Feed({ onOpenProfile, onOpenChat }) {
   useEffect(() => {
     fetchPosts(0)
     fetchUnreadTotal()
-    
+
     const interval = setInterval(fetchUnreadTotal, 8000)
     return () => clearInterval(interval)
   }, [])
@@ -76,27 +79,32 @@ export default function Feed({ onOpenProfile, onOpenChat }) {
     fetchPosts(0);
   }
 
+  const handleUserClick = (userId) => {
+    if (!userId) return
+    setDetailsUserId(userId)
+  }
+
   return (
     <div style={{ maxWidth: 600, margin: '0 auto', padding: 16 }}>
-      
+
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
         <h1>Sahoyogita</h1>
         <div style={{ display: 'flex', gap: 10 }}>
-          
-          <button 
-            onClick={onOpenChat} 
-            style={{ 
-              padding: '8px 16px', cursor: 'pointer', 
-              background: '#1976D2', color: 'white', 
+
+          <button
+            onClick={onOpenChat}
+            style={{
+              padding: '8px 16px', cursor: 'pointer',
+              background: '#1976D2', color: 'white',
               border: 'none', borderRadius: 4,
               display: 'flex', alignItems: 'center', gap: 6
             }}
           >
             💬 {t('chat', 'Chats')}
             {unreadTotal > 0 && (
-              <span style={{ 
-                background: '#E53935', color: 'white', 
-                borderRadius: 10, padding: '2px 7px', 
+              <span style={{
+                background: '#E53935', color: 'white',
+                borderRadius: 10, padding: '2px 7px',
                 fontSize: 12, fontWeight: 'bold',
                 minWidth: 18, textAlign: 'center'
               }}>
@@ -108,7 +116,7 @@ export default function Feed({ onOpenProfile, onOpenChat }) {
           <button onClick={onOpenProfile} style={{ padding: '8px 16px', cursor: 'pointer', background: '#0066cc', color: 'white', border: 'none', borderRadius: 4 }}>
             {t('my_profile')}
           </button>
-          
+
           <button onClick={signOut} style={{ padding: '8px 16px', cursor: 'pointer', background: '#f0f0f0', border: '1px solid #ccc', borderRadius: 4 }}>
             {t('logout')}
           </button>
@@ -123,27 +131,44 @@ export default function Feed({ onOpenProfile, onOpenChat }) {
         <p>{t('no_posts')}</p>
       ) : (
         posts.map((post, index) => {
+          const card = (
+            <PostCard
+              post={post}
+              onUpdate={handleNewPost}
+              currentUser={user}
+              onUserClick={handleUserClick}
+            />
+          )
+          const banner = (index + 1) % 5 === 0 ? <AdBanner adSlot="6957373042" /> : null
+
           if (posts.length === index + 1) {
             return (
               <div key={post.id} ref={lastPostElementRef}>
-                <PostCard post={post} onUpdate={handleNewPost} currentUser={user} />
-                {/* নতুন: প্ৰতি ৫ টা পোষ্টৰ মূৰে মূৰে এড */}
-                {(index + 1) % 5 === 0 && <AdBanner adSlot="6957373042" />}
-              </div>
-            )
-          } else {
-            return (
-              <div key={post.id}>
-                <PostCard post={post} onUpdate={handleNewPost} currentUser={user} />
-                {(index + 1) % 5 === 0 && <AdBanner adSlot="6957373042" />}
+                {card}
+                {banner}
               </div>
             )
           }
+          return (
+            <div key={post.id}>
+              {card}
+              {banner}
+            </div>
+          )
         })
       )}
-      
+
       {loading && posts.length > 0 && <p style={{ textAlign: 'center' }}>{t('loading')}...</p>}
       {!hasMore && posts.length > 0 && <p style={{ textAlign: 'center', color: '#888' }}>End of feed</p>}
+
+      {detailsUserId && (
+        <UserDetailsModal
+          userId={detailsUserId}
+          currentUserId={user.id}
+          onClose={() => setDetailsUserId(null)}
+          onOpenChat={onOpenChat}
+        />
+      )}
     </div>
   )
 }

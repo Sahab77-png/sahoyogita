@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { useTranslation } from 'react-i18next'
 
-export default function PostCard({ post, onUpdate, currentUser }) {
+export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
   const { t, i18n } = useTranslation()
 
   const [comments, setComments] = useState([])
@@ -21,10 +21,12 @@ export default function PostCard({ post, onUpdate, currentUser }) {
   const [isEnhancing, setIsEnhancing] = useState(false)
   const [isFactChecking, setIsFactChecking] = useState(false)
 
-  // নতুন: Like list modal ৰ বাবে
   const [showLikesModal, setShowLikesModal] = useState(false)
   const [likesList, setLikesList] = useState([])
   const [loadingLikes, setLoadingLikes] = useState(false)
+
+  const longPressTimer = useRef(null)
+  const longPressFired = useRef(false)
 
   useEffect(() => {
     const viewedPosts = JSON.parse(localStorage.getItem('viewedPosts') || '[]')
@@ -66,7 +68,6 @@ export default function PostCard({ post, onUpdate, currentUser }) {
     loadInteractions()
   }
 
-  // নতুন: কোনে কোনে লাইক কৰিছে তালিকা লোড কৰা
   const openLikes = async () => {
     setShowLikesModal(true)
     setLoadingLikes(true)
@@ -117,10 +118,6 @@ export default function PostCard({ post, onUpdate, currentUser }) {
       alert(t('copy_success'))
     }
   }
-
-  // ==========================================
-  // AI লজিক (Gemini API)
-  // ==========================================
 
   const handleAIEnhance = async () => {
     if (!editContent.trim()) return;
@@ -177,15 +174,87 @@ export default function PostCard({ post, onUpdate, currentUser }) {
     setIsFactChecking(false);
   }
 
+  const cancelLongPress = () => {
+    if (longPressTimer.current) {
+      clearTimeout(longPressTimer.current)
+      longPressTimer.current = null
+    }
+  }
+
+  const handleUserPressStart = () => {
+    if (!post.user_id || !onUserClick) return
+    longPressFired.current = false
+    cancelLongPress()
+    longPressTimer.current = setTimeout(() => {
+      longPressFired.current = true
+      if (navigator.vibrate) navigator.vibrate(40)
+      onUserClick(post.user_id)
+    }, 450)
+  }
+
+  const handleUserPressEnd = () => {
+    cancelLongPress()
+  }
+
+  const handleUserClick = (e) => {
+    if (longPressFired.current) {
+      e.preventDefault()
+      e.stopPropagation()
+      return
+    }
+    if (post.user_id && onUserClick) {
+      onUserClick(post.user_id)
+    }
+  }
+
+  const handleUserContextMenu = (e) => {
+    e.preventDefault()
+    cancelLongPress()
+    if (!longPressFired.current && post.user_id && onUserClick) {
+      onUserClick(post.user_id)
+    }
+  }
+
+  const handleLikeUserClick = (userId) => {
+    setShowLikesModal(false)
+    if (onUserClick) onUserClick(userId)
+  }
+
+  const handleCommentUserClick = (e, userId) => {
+    e.stopPropagation()
+    if (onUserClick) onUserClick(userId)
+  }
+
   return (
     <div style={{ background: 'white', border: '1px solid #ddd', borderRadius: 8, padding: 16, marginBottom: 16 }}>
-      
+
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10 }}>
+
+        <div
+          onClick={handleUserClick}
+          onTouchStart={handleUserPressStart}
+          onTouchEnd={handleUserPressEnd}
+          onTouchMove={handleUserPressEnd}
+          onContextMenu={handleUserContextMenu}
+          style={{
+            display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10,
+            cursor: onUserClick ? 'pointer' : 'default',
+            userSelect: 'none', WebkitTapHighlightColor: 'transparent',
+            borderRadius: 8, padding: 2, marginLeft: -2
+          }}
+        >
           {post.profiles?.avatar_url ? (
-            <img src={post.profiles.avatar_url} alt="Avatar" style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover' }} />
+            <img
+              src={post.profiles.avatar_url}
+              alt="Avatar"
+              style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover', pointerEvents: 'none' }}
+            />
           ) : (
-            <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#4CAF50', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' }}>
+            <div style={{
+              width: 40, height: 40, borderRadius: '50%', background: '#4CAF50',
+              color: 'white', display: 'flex', alignItems: 'center',
+              justifyContent: 'center', fontWeight: 'bold', pointerEvents: 'none'
+            }}>
               {(post.profiles?.username || 'U')[0].toUpperCase()}
             </div>
           )}
@@ -221,7 +290,6 @@ export default function PostCard({ post, onUpdate, currentUser }) {
           <div style={{ display: 'flex', gap: 10, marginTop: 8, flexWrap: 'wrap' }}>
             <button onClick={handleSaveEdit} style={{ padding: '5px 15px', background: '#4CAF50', color: 'white', border: 'none', borderRadius: 4 }}>{t('save')}</button>
             <button onClick={() => setIsEditing(false)} style={{ padding: '5px 15px', background: '#ccc', color: 'black', border: 'none', borderRadius: 4 }}>{t('cancel')}</button>
-
             <button onClick={handleAIEnhance} disabled={isEnhancing} style={{ padding: '5px 15px', background: '#9C27B0', color: 'white', border: 'none', borderRadius: 4 }}>
               {isEnhancing ? '✨ Enhancing...' : t('ai_enhance')}
             </button>
@@ -230,11 +298,9 @@ export default function PostCard({ post, onUpdate, currentUser }) {
       ) : (
         <div>
           {post.content && <p style={{ whiteSpace: 'pre-wrap', marginBottom: 8 }}>{post.content}</p>}
-
           <button onClick={handleFactCheck} disabled={isFactChecking} style={{ background: 'none', border: '1px solid #0066cc', color: '#0066cc', padding: '4px 8px', borderRadius: 4, fontSize: 12, cursor: 'pointer', marginBottom: 8 }}>
             {isFactChecking ? '🔍 Checking...' : t('fact_check')}
           </button>
-
           {factCheckMessage && (
             <div style={{ background: '#fff3cd', color: '#856404', padding: 10, borderRadius: 4, fontSize: 12, marginBottom: 10, whiteSpace: 'pre-wrap' }}>
               {factCheckMessage}
@@ -252,7 +318,6 @@ export default function PostCard({ post, onUpdate, currentUser }) {
       {post.media_url && post.media_type === 'image' && (
         <img src={post.media_url} alt="" loading="lazy" style={{ width: '100%', borderRadius: 8, marginTop: 10 }} />
       )}
-
       {post.media_url && post.media_type === 'document' && (
         <div style={{ marginTop: 10, padding: 10, background: '#f0f8ff', border: '1px solid #b0d4f1', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 10 }}>
           <span style={{ fontSize: 24 }}>📄</span>
@@ -263,7 +328,6 @@ export default function PostCard({ post, onUpdate, currentUser }) {
       )}
 
       <div style={{ display: 'flex', gap: 20, marginTop: 12, paddingTop: 12, borderTop: '1px solid #eee' }}>
-        {/* নতুন: লাইকৰ সংখ্যাত ক্লিক কৰিলে Modal খুলিব */}
         <button onClick={toggleLike} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 15, display: 'flex', alignItems: 'center', gap: 4 }}>
           <span>{isLiked ? '❤️' : '🤍'}</span>
           <span
@@ -297,7 +361,13 @@ export default function PostCard({ post, onUpdate, currentUser }) {
             <div key={c.id} style={{ marginBottom: 12, fontSize: 14, background: '#f9f9f9', padding: 8, borderRadius: 4 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <div style={{ flex: 1 }}>
-                  <strong>@{c.profiles?.username}:</strong>{' '}
+                  <strong
+                    onClick={(e) => handleCommentUserClick(e, c.user_id)}
+                    style={{
+                      cursor: onUserClick ? 'pointer' : 'default',
+                      color: onUserClick ? '#0066cc' : 'inherit'
+                    }}
+                  >@{c.profiles?.username}:</strong>{' '}
                   {editingCommentId === c.id ? (
                     <input
                       type="text"
@@ -342,7 +412,6 @@ export default function PostCard({ post, onUpdate, currentUser }) {
         </div>
       )}
 
-      {/* নতুন: Like কৰাসকলৰ তালিকা Modal */}
       {showLikesModal && (
         <div
           onClick={() => setShowLikesModal(false)}
@@ -370,7 +439,16 @@ export default function PostCard({ post, onUpdate, currentUser }) {
                 <p style={{ padding: 20, textAlign: 'center', color: '#888' }}>কোনো লাইক নাই</p>
               ) : (
                 likesList.map(like => (
-                  <div key={like.user_id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', borderBottom: '1px solid #f0f0f0' }}>
+                  <div
+                    key={like.user_id}
+                    onClick={() => handleLikeUserClick(like.user_id)}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 10,
+                      padding: '10px 14px', borderBottom: '1px solid #f0f0f0',
+                      cursor: onUserClick ? 'pointer' : 'default',
+                      WebkitTapHighlightColor: 'transparent'
+                    }}
+                  >
                     {like.profiles?.avatar_url ? (
                       <img src={like.profiles.avatar_url} alt="Avatar" style={{ width: 36, height: 36, borderRadius: '50%', objectFit: 'cover' }} />
                     ) : (
