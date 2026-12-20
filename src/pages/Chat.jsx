@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { useAuth } from '../context/AuthContext'
 import { useTranslation } from 'react-i18next'
+import { FRIENDSHIP_POLICY, areFriends } from '../lib/friendshipPolicy'
 
 const chatStyles = `
   .chat-container { display: flex; height: 100dvh; width: 100vw; background: #fff; overflow: hidden; }
@@ -183,19 +184,52 @@ export default function Chat({ onClose, targetUser }) {
     return () => clearInterval(interval)
   }, [])
 
+  // ─────────────────────────────────────────────
+  //  FRIENDSHIP POLICY — কেৱল friends লোড কৰক (default)
+  // ─────────────────────────────────────────────
   const loadAllUsers = async () => {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('id, username, full_name, avatar_url')
-      .neq('id', user.id)
-      .limit(50)
-    if (!error) setAllUsers(data)
+    if (FRIENDSHIP_POLICY.allowNonFriendMessages) {
+      // open messaging — list all users
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id, username, full_name, avatar_url')
+        .neq('id', user.id)
+        .limit(50)
+      if (!error) setAllUsers(data || [])
+    } else {
+      // friends-only — list accepted friends
+      const { data: fData } = await supabase
+        .from('friendships')
+        .select('requester_id, addressee_id')
+        .eq('status', 'accepted')
+        .or(`requester_id.eq.${user.id},addressee_id.eq.${user.id}`)
+
+      if (fData && fData.length > 0) {
+        const friendIds = fData.map(f => f.requester_id === user.id ? f.addressee_id : f.requester_id)
+        const { data: profs } = await supabase
+          .from('profiles')
+          .select('id, username, full_name, avatar_url')
+          .in('id', friendIds)
+        setAllUsers(profs || [])
+      } else {
+        setAllUsers([])
+      }
+    }
   }
 
   useEffect(() => { if (showNewChatModal) loadAllUsers() }, [showNewChatModal])
 
   const startNewChat = async (targetUser) => {
     setShowNewChatModal(false)
+
+    // Enforce friendship policy (when allowNonFriendMessages=false)
+    if (!FRIENDSHIP_POLICY.allowNonFriendMessages) {
+      const ok = await areFriends(supabase, user.id, targetUser.id)
+      if (!ok) {
+        alert(t('chat_friends_only', '🔒 You must be friends to chat. Go to Friends → Discover to send a friend request.'))
+        return
+      }
+    }
 
     const { data: myNonGroupChats } = await supabase
       .from('chat_participants')
@@ -922,12 +956,20 @@ export default function Chat({ onClose, targetUser }) {
           <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 }}>
             <div style={{ background: 'white', width: '90%', maxWidth: 400, borderRadius: 10, padding: 20, maxHeight: '80vh', display: 'flex', flexDirection: 'column' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 15 }}>
-                <h3 style={{ margin: 0 }}>{t('chat_new_chat', 'New Chat')}</h3>
+                <h3 style={{ margin: 0 }}>
+                  {FRIENDSHIP_POLICY.allowNonFriendMessages
+                    ? t('chat_new_chat', 'New Chat')
+                    : t('chat_new_chat_friends', 'New Chat (Friends)')}
+                </h3>
                 <button onClick={() => setShowNewChatModal(false)} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer' }}>X</button>
               </div>
-              <input type="text" placeholder={t('chat_search_users', 'Search users...')} value={userSearch} onChange={(e) => setUserSearch(e.target.value)} style={{ width: '100%', padding: 12, marginBottom: 15, borderRadius: 8, border: '1px solid #ccc', fontSize: 16 }} />
+              <input type="text" placeholder={t('chat_search_users', 'Search users...')} value={userSearch} onChange={(e) => setUserSearch(e.target.value)} style={{ width: '100%', padding: 12, marginBottom: 15, borderRadius: 8, border: '1px solid #ccc', fontSize: 16, boxSizing: 'border-box' }} />
               <div style={{ flex: 1, overflowY: 'auto' }}>
-                {allUsers.filter(u => u.username?.toLowerCase().includes(userSearch.toLowerCase()) || u.full_name?.toLowerCase().includes(userSearch.toLowerCase())).map(u => (
+                {allUsers.length === 0 ? (
+                  <div style={{ padding: 20, textAlign: 'center', color: '#888', fontSize: 14 }}>
+                    {t('chat_no_friends_yet', 'No friends yet. Go to Friends → Discover to add.')}
+                  </div>
+                ) : allUsers.filter(u => u.username?.toLowerCase().includes(userSearch.toLowerCase()) || u.full_name?.toLowerCase().includes(userSearch.toLowerCase())).map(u => (
                   <div key={u.id} onClick={() => startNewChat(u)} style={{ padding: 12, borderBottom: '1px solid #eee', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12 }}>
                     {u.avatar_url ? <img src={u.avatar_url} style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover' }} /> : <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#4CAF50', color: 'white', textAlign: 'center', lineHeight: '40px', fontSize: 18, fontWeight: 'bold' }}>{u.username?.[0]?.toUpperCase()}</div>}
                     <div>

@@ -93,11 +93,11 @@ export default function Profile({ onClose }) {
       if (data.result) {
         setBio(data.result.trim());
       } else {
-        alert(data.error || "Failed to enhance bio.");
+        alert(data.error || t('profile_enhance_failed', 'Failed to enhance bio.'));
       }
     } catch (err) {
       console.error(err);
-      alert("Error connecting to AI server.");
+      alert(t('ai_server_error', 'Error connecting to AI server.'));
     }
     setIsEnhancing(false);
   }
@@ -136,7 +136,7 @@ export default function Profile({ onClose }) {
 
       } catch (err) {
         console.error(err);
-        alert(t('upload_failed') + err.message)
+        alert(t('upload_failed', 'Upload failed: ') + err.message)
         setUploading(false)
         return
       }
@@ -147,9 +147,9 @@ export default function Profile({ onClose }) {
       .update({ bio: bio, full_name: fullName, avatar_url: avatarUrl })
       .eq('id', user.id)
 
-    if (error) alert(t('update_failed') + error.message)
+    if (error) alert(t('update_failed', 'Update failed: ') + error.message)
     else {
-      alert(t('profile_updated'))
+      alert(t('profile_updated', 'Profile updated'))
       setProfile({ ...profile, bio, full_name: fullName, avatar_url: avatarUrl })
       setFile(null)
     }
@@ -218,7 +218,7 @@ export default function Profile({ onClose }) {
     }
   }
 
-  if (loading) return <div style={{ padding: 20 }}>{t('loading')}</div>
+  if (loading) return <div style={{ padding: 20 }}>{t('loading', 'Loading...')}</div>
 
   const displayAvatar = filePreview || profile?.avatar_url
 
@@ -227,7 +227,7 @@ export default function Profile({ onClose }) {
       <style>{zoomStyles}</style>
       <div style={{ maxWidth: 400, margin: '50px auto', padding: 20, background: 'white', borderRadius: 8, border: '1px solid #ddd' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h2>{t('my_profile')}</h2>
+          <h2>{t('my_profile', 'My Profile')}</h2>
           <button onClick={onClose} style={{ padding: '5px 10px', cursor: 'pointer' }}>X</button>
         </div>
 
@@ -260,7 +260,9 @@ export default function Profile({ onClose }) {
 
           {displayAvatar && (
             <div style={{ fontSize: 11, color: '#888', marginBottom: 8 }}>
-              {filePreview ? '🔍 নতুন avatar — Save কৰাৰ আগতে zoom কৰি চাব পাৰে' : '🔍 Tap কৰি zoom কৰক'}
+              {filePreview
+                ? t('profile_new_avatar_zoom_hint', '🔍 New avatar — tap to zoom before saving')
+                : t('profile_tap_to_zoom', '🔍 Tap to zoom')}
             </div>
           )}
 
@@ -274,7 +276,7 @@ export default function Profile({ onClose }) {
 
         <form onSubmit={handleUpdate} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
-            <label style={{ fontSize: 14, color: '#555' }}>Full Name:</label>
+            <label style={{ fontSize: 14, color: '#555' }}>{t('full_name', 'Full Name')}:</label>
             <input
               type="text"
               value={fullName}
@@ -283,11 +285,11 @@ export default function Profile({ onClose }) {
             />
           </div>
           <div>
-            <label style={{ fontSize: 14, color: '#555' }}>{t('bio')}:</label>
+            <label style={{ fontSize: 14, color: '#555' }}>{t('bio', 'Bio')}:</label>
             <textarea
               value={bio}
               onChange={(e) => setBio(e.target.value)}
-              placeholder={t('bio_placeholder')}
+              placeholder={t('bio_placeholder', 'Write something about yourself...')}
               rows={3}
               style={{ width: '100%', padding: 10, fontSize: 16, borderRadius: 4, border: '1px solid #ccc', marginTop: 5 }}
             />
@@ -308,11 +310,11 @@ export default function Profile({ onClose }) {
                 opacity: (!bio.trim() || isEnhancing || uploading) ? 0.6 : 1
               }}
             >
-              {isEnhancing ? 'Enhancing...' : '✨ AI Enhance Bio'}
+              {isEnhancing ? t('enhancing', 'Enhancing...') : t('ai_enhance_bio', '✨ AI Enhance Bio')}
             </button>
           </div>
           <button type="submit" disabled={uploading || isEnhancing} style={{ padding: 12, background: '#4CAF50', color: 'white', border: 'none', borderRadius: 4, cursor: 'pointer', marginTop: 10 }}>
-            {uploading ? t('saving') : t('save_profile')}
+            {uploading ? t('saving', 'Saving...') : t('save_profile', 'Save Profile')}
           </button>
         </form>
       </div>
@@ -342,7 +344,7 @@ export default function Profile({ onClose }) {
         >
           <img
             src={zoomUrl}
-            alt="Zoomed Avatar"
+            alt={t('zoomed_avatar', 'Zoomed Avatar')}
             draggable={false}
             style={{
               transform: `scale(${zoomScale})`,
@@ -362,14 +364,14 @@ export default function Profile({ onClose }) {
             className="zoom-btn"
             style={{ top: 20, right: 20 }}
             onClick={(e) => { e.stopPropagation(); closeZoom() }}
-            aria-label="Close"
+            aria-label={t('close', 'Close')}
           >✕</button>
 
           <button
             className="zoom-btn"
             style={{ top: 20, left: 20, fontSize: 18 }}
             onClick={(e) => { e.stopPropagation(); downloadZoomedImage() }}
-            aria-label="Download"
+            aria-label={t('download', 'Download')}
           >⬇️</button>
 
           <div style={{
@@ -379,12 +381,12 @@ export default function Profile({ onClose }) {
             <button
               className="zoom-btn"
               onClick={(e) => { e.stopPropagation(); setZoomScale(prev => Math.max(1, prev - 0.5)) }}
-              aria-label="Zoom out"
+              aria-label={t('zoom_out', 'Zoom out')}
             >−</button>
             <button
               className="zoom-btn"
               onClick={(e) => { e.stopPropagation(); setZoomScale(prev => Math.min(5, prev + 0.5)) }}
-              aria-label="Zoom in"
+              aria-label={t('zoom_in', 'Zoom in')}
             >+</button>
           </div>
         </div>

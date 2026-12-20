@@ -89,14 +89,14 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
   }
 
   const handleDeleteComment = async (commentId) => {
-    if (window.confirm(t('confirm_delete_comment') || "Are you sure you want to delete this comment?")) {
+    if (window.confirm(t('confirm_delete_comment', 'Are you sure you want to delete this comment?'))) {
       await supabase.from('comments').delete().eq('id', commentId)
       loadInteractions()
     }
   }
 
   const handleDelete = async () => {
-    if (window.confirm(t('confirm_delete'))) {
+    if (window.confirm(t('confirm_delete', 'Are you sure you want to delete this post?'))) {
       await supabase.from('posts').delete().eq('id', post.id)
       onUpdate()
     }
@@ -115,7 +115,7 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
       await navigator.share({ title: 'Sahoyogita', text: post.content || '', url })
     } else {
       await navigator.clipboard.writeText(url)
-      alert(t('copy_success'))
+      alert(t('copy_success', 'Copied!'))
     }
   }
 
@@ -137,18 +137,18 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
       if (data.result) {
         setEditContent(data.result.trim());
       } else {
-        alert(data.error || "Failed to enhance text.");
+        alert(data.error || t('ai_enhance_failed', 'Failed to enhance text.'))
       }
     } catch (err) {
       console.error(err);
-      alert("Error connecting to AI server.");
+      alert(t('ai_server_error', 'Error connecting to AI server.'))
     }
     setIsEnhancing(false);
   }
 
   const handleFactCheck = async () => {
     if (!post.content) return;
-    setFactCheckMessage("Checking facts with AI... ⏳");
+    setFactCheckMessage(t('fact_checking', 'Checking facts with AI... ⏳'))
     setIsFactChecking(true);
     try {
       const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/gemini-enhance`, {
@@ -163,13 +163,17 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
       });
       const data = await res.json();
       if (data.result) {
-        setFactCheckMessage(data.result + "\n\n" + (t('fact_check_disclaimer') || "Disclaimer: AI may not be 100% accurate."));
+        setFactCheckMessage(
+          data.result + "\n\n" + t('fact_check_disclaimer', 'Disclaimer: AI may not be 100% accurate.')
+        )
       } else {
-        setFactCheckMessage("Failed to fact-check: " + (data.error || "Unknown error"));
+        setFactCheckMessage(
+          t('fact_check_failed', 'Failed to fact-check: ') + (data.error || t('unknown_error', 'Unknown error'))
+        )
       }
     } catch (err) {
       console.error(err);
-      setFactCheckMessage("Error connecting to AI server.");
+      setFactCheckMessage(t('ai_server_error', 'Error connecting to AI server.'))
     }
     setIsFactChecking(false);
   }
@@ -259,7 +263,7 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
             </div>
           )}
           <div>
-            <strong>{post.profiles?.full_name || post.profiles?.username || 'User'}</strong>
+            <strong>{post.profiles?.full_name || post.profiles?.username || t('user', 'User')}</strong>
             <div style={{ fontSize: 12, color: '#666' }}>
               @{post.profiles?.username} • {' '}
               {new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(post.created_at))}
@@ -270,10 +274,10 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
         {currentUser?.id === post.user_id && (
           <div style={{ display: 'flex', gap: 10 }}>
             <button onClick={() => setIsEditing(!isEditing)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#0066cc' }}>
-              ✏️ {t('edit')}
+              ✏️ {t('edit', 'Edit')}
             </button>
             <button onClick={handleDelete} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'red' }}>
-              🗑️ {t('delete')}
+              🗑️ {t('delete', 'Delete')}
             </button>
           </div>
         )}
@@ -288,10 +292,10 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
             rows={3}
           />
           <div style={{ display: 'flex', gap: 10, marginTop: 8, flexWrap: 'wrap' }}>
-            <button onClick={handleSaveEdit} style={{ padding: '5px 15px', background: '#4CAF50', color: 'white', border: 'none', borderRadius: 4 }}>{t('save')}</button>
-            <button onClick={() => setIsEditing(false)} style={{ padding: '5px 15px', background: '#ccc', color: 'black', border: 'none', borderRadius: 4 }}>{t('cancel')}</button>
+            <button onClick={handleSaveEdit} style={{ padding: '5px 15px', background: '#4CAF50', color: 'white', border: 'none', borderRadius: 4 }}>{t('save', 'Save')}</button>
+            <button onClick={() => setIsEditing(false)} style={{ padding: '5px 15px', background: '#ccc', color: 'black', border: 'none', borderRadius: 4 }}>{t('cancel', 'Cancel')}</button>
             <button onClick={handleAIEnhance} disabled={isEnhancing} style={{ padding: '5px 15px', background: '#9C27B0', color: 'white', border: 'none', borderRadius: 4 }}>
-              {isEnhancing ? '✨ Enhancing...' : t('ai_enhance')}
+              {isEnhancing ? t('enhancing', '✨ Enhancing...') : t('ai_enhance', '✨ AI Enhance')}
             </button>
           </div>
         </div>
@@ -299,7 +303,7 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
         <div>
           {post.content && <p style={{ whiteSpace: 'pre-wrap', marginBottom: 8 }}>{post.content}</p>}
           <button onClick={handleFactCheck} disabled={isFactChecking} style={{ background: 'none', border: '1px solid #0066cc', color: '#0066cc', padding: '4px 8px', borderRadius: 4, fontSize: 12, cursor: 'pointer', marginBottom: 8 }}>
-            {isFactChecking ? '🔍 Checking...' : t('fact_check')}
+            {isFactChecking ? t('checking', '🔍 Checking...') : t('fact_check', 'Fact Check')}
           </button>
           {factCheckMessage && (
             <div style={{ background: '#fff3cd', color: '#856404', padding: 10, borderRadius: 4, fontSize: 12, marginBottom: 10, whiteSpace: 'pre-wrap' }}>
@@ -322,7 +326,7 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
         <div style={{ marginTop: 10, padding: 10, background: '#f0f8ff', border: '1px solid #b0d4f1', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 10 }}>
           <span style={{ fontSize: 24 }}>📄</span>
           <a href={post.media_url} target="_blank" rel="noopener noreferrer" style={{ color: '#0066cc', textDecoration: 'none', fontWeight: 'bold', flex: 1 }}>
-            {t('download_document')}
+            {t('download_document', 'Download Document')}
           </a>
         </div>
       )}
@@ -348,10 +352,10 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
           💬 {comments.length}
         </button>
         <button onClick={sharePost} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 15 }}>
-          🔗 {t('share')}
+          🔗 {t('share', 'Share')}
         </button>
         <span style={{ fontSize: 15, color: '#666', display: 'flex', alignItems: 'center' }}>
-          👁️ {views} {t('views')}
+          👁️ {views} {t('views', 'Views')}
         </span>
       </div>
 
@@ -384,7 +388,7 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
                   <div style={{ display: 'flex', gap: 5, marginLeft: 10 }}>
                     {editingCommentId === c.id ? (
                       <>
-                        <button onClick={() => handleUpdateComment(c.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'green', fontSize: 12 }}>✔️ {t('save')}</button>
+                        <button onClick={() => handleUpdateComment(c.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'green', fontSize: 12 }}>✔️ {t('save', 'Save')}</button>
                         <button onClick={() => setEditingCommentId(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'gray', fontSize: 12 }}>❌</button>
                       </>
                     ) : (
@@ -402,12 +406,12 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
           <form onSubmit={(e) => { e.preventDefault(); if (!newComment.trim()) return; supabase.from('comments').insert({ post_id: post.id, user_id: currentUser.id, content: newComment.trim() }).then(() => { setNewComment(''); loadInteractions(); }) }} style={{ display: 'flex', gap: 8, marginTop: 8 }}>
             <input
               type="text"
-              placeholder={t('comment_placeholder')}
+              placeholder={t('comment_placeholder', 'Write a comment...')}
               value={newComment}
               onChange={(e) => setNewComment(e.target.value)}
               style={{ flex: 1, padding: 8, borderRadius: 4, border: '1px solid #ccc' }}
             />
-            <button type="submit" style={{ padding: '8px 16px', cursor: 'pointer' }}>{t('send')}</button>
+            <button type="submit" style={{ padding: '8px 16px', cursor: 'pointer' }}>{t('send', 'Send')}</button>
           </form>
         </div>
       )}
@@ -428,15 +432,15 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
             }}
           >
             <div style={{ padding: 14, borderBottom: '1px solid #eee', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong>❤️ {likesCount} লাইক</strong>
+              <strong>❤️ {likesCount} {t('likes', 'Likes')}</strong>
               <button onClick={() => setShowLikesModal(false)} style={{ background: 'none', border: 'none', fontSize: 22, cursor: 'pointer', lineHeight: 1 }}>×</button>
             </div>
 
             <div style={{ overflowY: 'auto', flex: 1 }}>
               {loadingLikes ? (
-                <p style={{ padding: 20, textAlign: 'center', color: '#888' }}>Loading...</p>
+                <p style={{ padding: 20, textAlign: 'center', color: '#888' }}>{t('loading', 'Loading...')}</p>
               ) : likesList.length === 0 ? (
-                <p style={{ padding: 20, textAlign: 'center', color: '#888' }}>কোনো লাইক নাই</p>
+                <p style={{ padding: 20, textAlign: 'center', color: '#888' }}>{t('no_likes', 'No likes yet')}</p>
               ) : (
                 likesList.map(like => (
                   <div
@@ -458,8 +462,8 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
                     )}
                     <div style={{ flex: 1 }}>
                       <div style={{ fontWeight: 'bold', fontSize: 14 }}>
-                        {like.profiles?.full_name || like.profiles?.username || 'User'}
-                        {like.user_id === currentUser?.id ? ' (আপুনি)' : ''}
+                        {like.profiles?.full_name || like.profiles?.username || t('user', 'User')}
+                        {like.user_id === currentUser?.id ? ` (${t('you', 'You')})` : ''}
                       </div>
                       <div style={{ fontSize: 12, color: '#888' }}>@{like.profiles?.username}</div>
                     </div>

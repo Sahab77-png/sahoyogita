@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next'
 
 const POSTS_PER_PAGE = 10;
 
-export default function Feed({ onOpenProfile, onOpenChat }) {
+export default function Feed({ onOpenProfile, onOpenChat, onOpenFriends }) {
   const { user, signOut } = useAuth()
   const { t } = useTranslation()
 
@@ -18,6 +18,7 @@ export default function Feed({ onOpenProfile, onOpenChat }) {
   const [hasMore, setHasMore] = useState(true)
   const [page, setPage] = useState(0)
   const [unreadTotal, setUnreadTotal] = useState(0)
+  const [pendingRequests, setPendingRequests] = useState(0)
 
   const [detailsUserId, setDetailsUserId] = useState(null)
 
@@ -50,11 +51,24 @@ export default function Feed({ onOpenProfile, onOpenChat }) {
     setUnreadTotal(count || 0)
   }
 
+  const fetchPendingRequests = async () => {
+    const { count } = await supabase
+      .from('friendships')
+      .select('id', { count: 'exact', head: true })
+      .eq('addressee_id', user.id)
+      .eq('status', 'pending')
+    setPendingRequests(count || 0)
+  }
+
   useEffect(() => {
     fetchPosts(0)
     fetchUnreadTotal()
+    fetchPendingRequests()
 
-    const interval = setInterval(fetchUnreadTotal, 8000)
+    const interval = setInterval(() => {
+      fetchUnreadTotal()
+      fetchPendingRequests()
+    }, 8000)
     return () => clearInterval(interval)
   }, [])
 
@@ -92,6 +106,29 @@ export default function Feed({ onOpenProfile, onOpenChat }) {
         <div style={{ display: 'flex', gap: 10 }}>
 
           <button
+            onClick={() => onOpenFriends?.()}
+            style={{
+              padding: '8px 16px', cursor: 'pointer',
+              background: '#4CAF50', color: 'white',
+              border: 'none', borderRadius: 4,
+              display: 'flex', alignItems: 'center', gap: 6,
+              position: 'relative'
+            }}
+          >
+            👥 {t('friends', 'Friends')}
+            {pendingRequests > 0 && (
+              <span style={{
+                background: '#FF9800', color: 'white',
+                borderRadius: 10, padding: '2px 7px',
+                fontSize: 12, fontWeight: 'bold',
+                minWidth: 18, textAlign: 'center'
+              }}>
+                {pendingRequests}
+              </span>
+            )}
+          </button>
+
+          <button
             onClick={onOpenChat}
             style={{
               padding: '8px 16px', cursor: 'pointer',
@@ -114,11 +151,11 @@ export default function Feed({ onOpenProfile, onOpenChat }) {
           </button>
 
           <button onClick={onOpenProfile} style={{ padding: '8px 16px', cursor: 'pointer', background: '#0066cc', color: 'white', border: 'none', borderRadius: 4 }}>
-            {t('my_profile')}
+            {t('my_profile', 'My Profile')}
           </button>
 
           <button onClick={signOut} style={{ padding: '8px 16px', cursor: 'pointer', background: '#f0f0f0', border: '1px solid #ccc', borderRadius: 4 }}>
-            {t('logout')}
+            {t('logout', 'Logout')}
           </button>
         </div>
       </div>
@@ -126,9 +163,9 @@ export default function Feed({ onOpenProfile, onOpenChat }) {
       <UploadForm onPosted={handleNewPost} />
 
       {posts.length === 0 && loading ? (
-        <p>{t('loading')}</p>
+        <p>{t('loading', 'Loading...')}</p>
       ) : posts.length === 0 ? (
-        <p>{t('no_posts')}</p>
+        <p>{t('no_posts', 'No posts yet')}</p>
       ) : (
         posts.map((post, index) => {
           const card = (
@@ -158,8 +195,14 @@ export default function Feed({ onOpenProfile, onOpenChat }) {
         })
       )}
 
-      {loading && posts.length > 0 && <p style={{ textAlign: 'center' }}>{t('loading')}...</p>}
-      {!hasMore && posts.length > 0 && <p style={{ textAlign: 'center', color: '#888' }}>End of feed</p>}
+      {loading && posts.length > 0 && (
+        <p style={{ textAlign: 'center' }}>{t('loading', 'Loading...')}...</p>
+      )}
+      {!hasMore && posts.length > 0 && (
+        <p style={{ textAlign: 'center', color: '#888' }}>
+          {t('end_of_feed', 'End of feed')}
+        </p>
+      )}
 
       {detailsUserId && (
         <UserDetailsModal
@@ -167,6 +210,7 @@ export default function Feed({ onOpenProfile, onOpenChat }) {
           currentUserId={user.id}
           onClose={() => setDetailsUserId(null)}
           onOpenChat={onOpenChat}
+          onOpenFriends={onOpenFriends}
         />
       )}
     </div>

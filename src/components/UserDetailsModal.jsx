@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
+import { getFriendshipStatus } from '../lib/friendshipPolicy'
 
 const overlayStyle = {
   position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)',
@@ -14,11 +15,12 @@ const cardStyle = {
   animation: 'udmSlideUp 0.2s ease-out'
 }
 
-export default function UserDetailsModal({ userId, onClose, onOpenChat, currentUserId }) {
+export default function UserDetailsModal({ userId, onClose, onOpenChat, onOpenFriends, currentUserId }) {
   const [profile, setProfile] = useState(null)
   const [stats, setStats] = useState({ posts: 0 })
   const [loading, setLoading] = useState(true)
   const [zoomedAvatar, setZoomedAvatar] = useState(false)
+  const [friendship, setFriendship] = useState('none')
 
   useEffect(() => {
     if (!userId) return
@@ -27,7 +29,6 @@ export default function UserDetailsModal({ userId, onClose, onOpenChat, currentU
     const load = async () => {
       setLoading(true)
 
-      // .select('*') — profiles টেবুলত কি কি column আছে সেয়া নিৰ্ভৰ নকৰি লোড কৰিব
       const { data: prof, error: profError } = await supabase
         .from('profiles')
         .select('*')
@@ -43,16 +44,22 @@ export default function UserDetailsModal({ userId, onClose, onOpenChat, currentU
         .select('id', { count: 'exact', head: true })
         .eq('user_id', userId)
 
+      let fs = 'none'
+      if (currentUserId && currentUserId !== userId) {
+        fs = await getFriendshipStatus(supabase, currentUserId, userId)
+      }
+
       if (!cancelled) {
         setProfile(prof || null)
         setStats({ posts: postCount || 0 })
+        setFriendship(fs)
         setLoading(false)
       }
     }
 
     load()
     return () => { cancelled = true }
-  }, [userId])
+  }, [userId, currentUserId])
 
   const isMe = userId === currentUserId
 
@@ -65,6 +72,17 @@ export default function UserDetailsModal({ userId, onClose, onOpenChat, currentU
       full_name: profile.full_name,
       avatar_url: profile.avatar_url
     })
+  }
+
+  const handleAddFriend = () => {
+    if (!profile) return
+    onClose?.()
+    onOpenFriends?.({ user: profile })
+  }
+
+  const handleOpenRequests = () => {
+    onClose?.()
+    onOpenFriends?.()
   }
 
   return (
@@ -188,17 +206,57 @@ export default function UserDetailsModal({ userId, onClose, onOpenChat, currentU
                 flexDirection: 'column', gap: 10
               }}>
                 {!isMe && (
-                  <button
-                    onClick={handleChat}
-                    style={{
-                      padding: '12px', background: '#0D47A1', color: 'white',
-                      border: 'none', borderRadius: 8, fontSize: 15,
-                      fontWeight: 'bold', cursor: 'pointer'
-                    }}
-                  >
-                    💬 Send Message
-                  </button>
+                  <>
+                    {friendship === 'friend' && (
+                      <button
+                        onClick={handleChat}
+                        style={{
+                          padding: '12px', background: '#0D47A1', color: 'white',
+                          border: 'none', borderRadius: 8, fontSize: 15,
+                          fontWeight: 'bold', cursor: 'pointer'
+                        }}
+                      >
+                        💬 Send Message
+                      </button>
+                    )}
+
+                    {friendship === 'none' && (
+                      <button
+                        onClick={handleAddFriend}
+                        style={{
+                          padding: '12px', background: '#4CAF50', color: 'white',
+                          border: 'none', borderRadius: 8, fontSize: 15,
+                          fontWeight: 'bold', cursor: 'pointer'
+                        }}
+                      >
+                        ➕ Add Friend
+                      </button>
+                    )}
+
+                    {friendship === 'outgoing' && (
+                      <div style={{
+                        padding: '12px', background: '#f0f0f0', color: '#555',
+                        borderRadius: 8, fontSize: 14, textAlign: 'center'
+                      }}>
+                        ⏳ Friend request sent — waiting for response
+                      </div>
+                    )}
+
+                    {friendship === 'incoming' && (
+                      <button
+                        onClick={handleOpenRequests}
+                        style={{
+                          padding: '12px', background: '#FF9800', color: 'white',
+                          border: 'none', borderRadius: 8, fontSize: 15,
+                          fontWeight: 'bold', cursor: 'pointer'
+                        }}
+                      >
+                        📩 View Friend Request
+                      </button>
+                    )}
+                  </>
                 )}
+
                 <button
                   onClick={onClose}
                   style={{
