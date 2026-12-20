@@ -101,26 +101,34 @@ export default function Feed({ onOpenProfile, onOpenChat, onOpenFriends }) {
   return (
     <div style={{ maxWidth: 600, margin: '0 auto', padding: 16 }}>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-        <h1>Sahoyogita</h1>
-        <div style={{ display: 'flex', gap: 10 }}>
+      {/* === HEADER: Sahoyogita ওপৰত, বুটামবোৰ তলত === */}
+      <div style={{ marginBottom: 20 }}>
+        <h1 style={{ margin: '0 0 12px 0' }}>Sahoyogita</h1>
+
+        <div style={{
+          display: 'flex',
+          gap: 8,
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'flex-start'
+        }}>
 
           <button
             onClick={() => onOpenFriends?.()}
             style={{
-              padding: '8px 16px', cursor: 'pointer',
+              padding: '8px 12px', cursor: 'pointer',
               background: '#4CAF50', color: 'white',
               border: 'none', borderRadius: 4,
               display: 'flex', alignItems: 'center', gap: 6,
-              position: 'relative'
+              fontSize: 14
             }}
           >
             👥 {t('friends', 'Friends')}
             {pendingRequests > 0 && (
               <span style={{
                 background: '#FF9800', color: 'white',
-                borderRadius: 10, padding: '2px 7px',
-                fontSize: 12, fontWeight: 'bold',
+                borderRadius: 10, padding: '2px 6px',
+                fontSize: 11, fontWeight: 'bold',
                 minWidth: 18, textAlign: 'center'
               }}>
                 {pendingRequests}
@@ -131,18 +139,19 @@ export default function Feed({ onOpenProfile, onOpenChat, onOpenFriends }) {
           <button
             onClick={onOpenChat}
             style={{
-              padding: '8px 16px', cursor: 'pointer',
+              padding: '8px 12px', cursor: 'pointer',
               background: '#1976D2', color: 'white',
               border: 'none', borderRadius: 4,
-              display: 'flex', alignItems: 'center', gap: 6
+              display: 'flex', alignItems: 'center', gap: 6,
+              fontSize: 14
             }}
           >
             💬 {t('chat', 'Chats')}
             {unreadTotal > 0 && (
               <span style={{
                 background: '#E53935', color: 'white',
-                borderRadius: 10, padding: '2px 7px',
-                fontSize: 12, fontWeight: 'bold',
+                borderRadius: 10, padding: '2px 6px',
+                fontSize: 11, fontWeight: 'bold',
                 minWidth: 18, textAlign: 'center'
               }}>
                 {unreadTotal}
@@ -150,15 +159,32 @@ export default function Feed({ onOpenProfile, onOpenChat, onOpenFriends }) {
             )}
           </button>
 
-          <button onClick={onOpenProfile} style={{ padding: '8px 16px', cursor: 'pointer', background: '#0066cc', color: 'white', border: 'none', borderRadius: 4 }}>
+          <button
+            onClick={onOpenProfile}
+            style={{
+              padding: '8px 12px', cursor: 'pointer',
+              background: '#0066cc', color: 'white',
+              border: 'none', borderRadius: 4,
+              fontSize: 14
+            }}
+          >
             {t('my_profile', 'My Profile')}
           </button>
 
-          <button onClick={signOut} style={{ padding: '8px 16px', cursor: 'pointer', background: '#f0f0f0', border: '1px solid #ccc', borderRadius: 4 }}>
+          <button
+            onClick={signOut}
+            style={{
+              padding: '8px 12px', cursor: 'pointer',
+              background: '#f0f0f0', border: '1px solid #ccc',
+              borderRadius: 4, fontSize: 14
+            }}
+          >
             {t('logout', 'Logout')}
           </button>
+
         </div>
       </div>
+      {/* === HEADER শেষ === */}
 
       <UploadForm onPosted={handleNewPost} />
 
