@@ -148,5 +148,21 @@
   "note_ph": "Optional: a short note (why do you want to connect?)",
   "pledge_note": "By sending, you agree to our Friendship Policy: dignity first, unpolluted info, noiseless knowledge.",
   "send_request": "Send Request",
-  "max_friends_note": "Max 200 friends — meaningful connections, not followers."
+  "max_friends_note": "Max 200 friends — meaningful connections, not followers.",
+
+  "status_set": "Set status",
+  "status_your": "Your status",
+  "status_post": "Post",
+  "status_no_caption": "(no caption)",
+  "status_pick_media": "Tap to choose photo or short video",
+  "status_media_limits": "Photo ≤ 5MB · Video ≤ 10s / 15MB",
+  "status_caption_ph": "Add a short caption (optional)",
+  "status_dignity_pledge": "I confirm this media does not harm anyone's dignity (no mockery, no misinformation).",
+  "status_only_media": "Only photo or video allowed",
+  "status_image_too_big": "Photo must be under 5 MB",
+  "status_video_too_big": "Video must be under 15 MB",
+  "status_video_too_long": "Video must be 10 seconds or less",
+  "status_post_failed": "Failed to post status: ",
+  "status_confirm_delete": "Delete your status?",
+  "status_feature_name": "Status"
 }

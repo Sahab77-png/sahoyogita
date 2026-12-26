@@ -5,6 +5,7 @@ import UploadForm from '../components/UploadForm'
 import PostCard from '../components/PostCard'
 import AdBanner from '../components/AdBanner'
 import UserDetailsModal from '../components/UserDetailsModal'
+import StatusBar from '../components/StatusBar'
 import { useTranslation } from 'react-i18next'
 
 const POSTS_PER_PAGE = 10;
@@ -101,7 +102,7 @@ export default function Feed({ onOpenProfile, onOpenChat, onOpenFriends }) {
   return (
     <div style={{ maxWidth: 600, margin: '0 auto', padding: 16 }}>
 
-      {/* === HEADER: Sahoyogita ওপৰত, বুটামবোৰ তলত === */}
+      {/* === HEADER === */}
       <div style={{ marginBottom: 20 }}>
         <h1 style={{ margin: '0 0 12px 0' }}>Sahoyogita</h1>
 
@@ -187,6 +188,9 @@ export default function Feed({ onOpenProfile, onOpenChat, onOpenFriends }) {
       {/* === HEADER শেষ === */}
 
       <UploadForm onPosted={handleNewPost} />
+
+      {/* নতুন: Status feature */}
+      <StatusBar />
 
       {posts.length === 0 && loading ? (
         <p>{t('loading', 'Loading...')}</p>

@@ -59,12 +59,43 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
 
   useEffect(() => { loadInteractions() }, [post.id])
 
+  // ⚡ Optimistic toggle — দ্ৰুত tap/double-tap ৰ বাবে
   const toggleLike = async () => {
-    if (isLiked) {
-      await supabase.from('likes').delete().eq('post_id', post.id).eq('user_id', currentUser.id)
-    } else {
-      await supabase.from('likes').insert({ post_id: post.id, user_id: currentUser.id })
+    const newVal = !isLiked
+    const newCount = newVal ? likesCount + 1 : Math.max(0, likesCount - 1)
+
+    // Optimistic UI update
+    setIsLiked(newVal)
+    setLikesCount(newCount)
+
+    try {
+      if (newVal) {
+        const { error } = await supabase
+          .from('likes')
+          .insert({ post_id: post.id, user_id: currentUser.id })
+        if (error && error.code !== '23505') {
+          // Revert on real failure (23505 = already liked, ignore)
+          setIsLiked(false)
+          setLikesCount(prev => Math.max(0, prev - 1))
+          console.error('Like failed:', error)
+        }
+      } else {
+        const { error } = await supabase
+          .from('likes')
+          .delete()
+          .eq('post_id', post.id)
+          .eq('user_id', currentUser.id)
+        if (error) {
+          setIsLiked(true)
+          setLikesCount(prev => prev + 1)
+          console.error('Unlike failed:', error)
+        }
+      }
+    } catch (err) {
+      console.error('Toggle like error:', err)
     }
+
+    // Background sync — server ৰ authoritative state লৈ
     loadInteractions()
   }
 
