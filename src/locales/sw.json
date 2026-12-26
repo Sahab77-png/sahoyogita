@@ -145,5 +145,20 @@
   "note_ph": "Hiari: maandishi mafupi (kwa nini unataka kuunganisha?)",
   "pledge_note": "Kwa kutuma, unakubali Sera yetu ya Urafiki: utu kwanza, taarifa safi, maarifa bila kelele.",
   "send_request": "Tuma ombi",
-  "max_friends_note": "Marafiki 200 kiwango cha juu — miunganisho yenye maana, sio wafuasi."
+  "max_friends_note": "Marafiki 200 kiwango cha juu — miunganisho yenye maana, sio wafuasi.",
+  "status_set": "Weka hali",
+"status_your": "Hali yako",
+"status_post": "Chapisha",
+"status_no_caption": "(hakuna maelezo)",
+"status_pick_media": "Gusa kuchagua picha au video fupi",
+"status_media_limits": "Picha ≤ 5MB · Video ≤ sekunde 10 / 15MB",
+"status_caption_ph": "Ongeza maelezo mafupi (hiari)",
+"status_dignity_pledge": "Ninathibitisha kuwa vyombo hivi haviharibu utu wa mtu yeyote (hakuna dhihaka, hakuna taarifa potofu).",
+"status_only_media": "Picha au video pekee ndizo zinazoruhusiwa",
+"status_image_too_big": "Picha lazima iwe chini ya MB 5",
+"status_video_too_big": "Video lazima iwe chini ya MB 15",
+"status_video_too_long": "Video lazima iwe sekunde 10 au chini yake",
+"status_post_failed": "Imeshindikana kuchapisha hali: ",
+"status_confirm_delete": "Futa hali yako?",
+"status_feature_name": "Hali"
 }

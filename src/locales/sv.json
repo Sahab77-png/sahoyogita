@@ -145,5 +145,20 @@
   "note_ph": "Valfritt: en kort notering (varför vill du ansluta?)",
   "pledge_note": "Genom att skicka godkänner du vår vänskapspolicy: värdighet först, ren information, ljudlös kunskap.",
   "send_request": "Skicka förfrågan",
-  "max_friends_note": "Max 200 vänner — meningsfulla kontakter, inte följare."
+  "max_friends_note": "Max 200 vänner — meningsfulla kontakter, inte följare.",
+  "status_set": "Ange status",
+"status_your": "Din status",
+"status_post": "Publicera",
+"status_no_caption": "(ingen bildtext)",
+"status_pick_media": "Tryck för att välja ett foto eller en kort video",
+"status_media_limits": "Foto ≤ 5 MB · Video ≤ 10 s / 15 MB",
+"status_caption_ph": "Lägg till en kort bildtext (valfritt)",
+"status_dignity_pledge": "Jag bekräftar att denna media inte kränker någons värdighet (ingen förlöjligande, ingen desinformation).",
+"status_only_media": "Endast foto eller video tillåts",
+"status_image_too_big": "Fotot måste vara under 5 MB",
+"status_video_too_big": "Videon måste vara under 15 MB",
+"status_video_too_long": "Videon får vara högst 10 sekunder",
+"status_post_failed": "Kunde inte publicera status: ",
+"status_confirm_delete": "Ta bort din status?",
+"status_feature_name": "Status"
 }

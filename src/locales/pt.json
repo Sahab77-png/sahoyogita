@@ -145,5 +145,20 @@
   "note_ph": "Opcional: uma nota curta (por que você quer se conectar?)",
   "pledge_note": "Ao enviar, você concorda com nossa Política de Amizade: dignidade primeiro, info não poluída, conhecimento sem ruído.",
   "send_request": "Enviar pedido",
-  "max_friends_note": "Máximo 200 amigos — conexões significativas, não seguidores."
+  "max_friends_note": "Máximo 200 amigos — conexões significativas, não seguidores.",
+  "status_set": "Definir status",
+"status_your": "Seu status",
+"status_post": "Publicar",
+"status_no_caption": "(sem legenda)",
+"status_pick_media": "Toque para escolher uma foto ou vídeo curto",
+"status_media_limits": "Foto ≤ 5MB · Vídeo ≤ 10s / 15MB",
+"status_caption_ph": "Adicione uma legenda curta (opcional)",
+"status_dignity_pledge": "Confirmo que esta mídia não prejudica a dignidade de ninguém (sem zombaria, sem desinformação).",
+"status_only_media": "Apenas foto ou vídeo permitido",
+"status_image_too_big": "A foto deve ter menos de 5 MB",
+"status_video_too_big": "O vídeo deve ter menos de 15 MB",
+"status_video_too_long": "O vídeo deve ter 10 segundos ou menos",
+"status_post_failed": "Falha ao publicar status: ",
+"status_confirm_delete": "Excluir seu status?",
+"status_feature_name": "Status"
 }

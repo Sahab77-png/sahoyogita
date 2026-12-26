@@ -145,5 +145,20 @@
   "note_ph": "Optionnel : une courte note (pourquoi voulez-vous vous connecter ?)",
   "pledge_note": "En envoyant, vous acceptez notre Politique d'Amitié : dignité d'abord, info non polluée, savoir sans bruit.",
   "send_request": "Envoyer la demande",
-  "max_friends_note": "200 amis max — des connexions significatives, pas des abonnés."
+  "max_friends_note": "200 amis max — des connexions significatives, pas des abonnés.",
+  "status_set": "Définir un statut",
+"status_your": "Votre statut",
+"status_post": "Publier",
+"status_no_caption": "(sans légende)",
+"status_pick_media": "Appuyez pour choisir une photo ou une courte vidéo",
+"status_media_limits": "Photo ≤ 5 Mo · Vidéo ≤ 10 s / 15 Mo",
+"status_caption_ph": "Ajouter une courte légende (facultatif)",
+"status_dignity_pledge": "Je confirme que ce média ne porte atteinte à la dignité de personne (sans moquerie, sans désinformation).",
+"status_only_media": "Seules les photos ou vidéos sont autorisées",
+"status_image_too_big": "La photo doit faire moins de 5 Mo",
+"status_video_too_big": "La vidéo doit faire moins de 15 Mo",
+"status_video_too_long": "La vidéo doit durer 10 secondes ou moins",
+"status_post_failed": "Échec de la publication du statut : ",
+"status_confirm_delete": "Supprimer votre statut ?",
+"status_feature_name": "Statut"
 }

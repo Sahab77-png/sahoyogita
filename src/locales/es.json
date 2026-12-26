@@ -145,5 +145,20 @@
   "note_ph": "Opcional: una nota corta (¿por qué quieres conectar?)",
   "pledge_note": "Al enviar, aceptas nuestra Política de Amistad: dignidad primero, info no contaminada, conocimiento sin ruido.",
   "send_request": "Enviar solicitud",
-  "max_friends_note": "Máximo 200 amigos — conexiones significativas, no seguidores."
+  "max_friends_note": "Máximo 200 amigos — conexiones significativas, no seguidores.",
+  "status_set": "Establecer estado",
+"status_your": "Tu estado",
+"status_post": "Publicar",
+"status_no_caption": "(sin descripción)",
+"status_pick_media": "Toca para elegir una foto o un video corto",
+"status_media_limits": "Foto ≤ 5MB · Video ≤ 10s / 15MB",
+"status_caption_ph": "Añade una descripción breve (opcional)",
+"status_dignity_pledge": "Confirmo que este contenido no daña la dignidad de nadie (sin burlas, sin desinformación).",
+"status_only_media": "Solo se permiten fotos o videos",
+"status_image_too_big": "La foto debe ser menor de 5 MB",
+"status_video_too_big": "El video debe ser menor de 15 MB",
+"status_video_too_long": "El video debe durar 10 segundos o menos",
+"status_post_failed": "Error al publicar el estado: ",
+"status_confirm_delete": "¿Eliminar tu estado?",
+"status_feature_name": "Estado"
 }
