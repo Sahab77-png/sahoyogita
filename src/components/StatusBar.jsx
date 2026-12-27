@@ -4,8 +4,8 @@ import { useAuth } from '../context/AuthContext'
 import { useTranslation } from 'react-i18next'
 
 const MAX_VIDEO_SECONDS = 10
-const MAX_IMAGE_SIZE = 5 * 1024 * 1024    // 5 MB
-const MAX_VIDEO_SIZE = 15 * 1024 * 1024   // 15 MB
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024
+const MAX_VIDEO_SIZE = 15 * 1024 * 1024
 const MAX_CAPTION = 80
 
 export default function StatusBar() {
@@ -19,17 +19,16 @@ export default function StatusBar() {
   const [showModal, setShowModal] = useState(false)
   const [file, setFile] = useState(null)
   const [previewUrl, setPreviewUrl] = useState(null)
-  const [mediaType, setMediaType] = useState(null) // 'image' | 'video'
+  const [mediaType, setMediaType] = useState(null)
   const [duration, setDuration] = useState(null)
   const [caption, setCaption] = useState('')
   const [pledge, setPledge] = useState(false)
   const [posting, setPosting] = useState(false)
 
-  const [viewStatus, setViewStatus] = useState(null) // friend status viewing modal
+  const [viewStatus, setViewStatus] = useState(null)
 
   const videoRef = useRef(null)
 
-  // ─── Load statuses ───
   const fetchStatuses = async () => {
     setLoading(true)
 
@@ -65,11 +64,20 @@ export default function StatusBar() {
 
   useEffect(() => {
     fetchStatuses()
-    const interval = setInterval(fetchStatuses, 60000)
-    return () => clearInterval(interval)
+
+    const onFocus = () => fetchStatuses()
+    window.addEventListener('focus', onFocus)
+
+    const interval = setInterval(() => {
+      if (!document.hidden) fetchStatuses()
+    }, 300000) // 6 → 5 মিনিট
+
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      clearInterval(interval)
+    }
   }, [])
 
-  // ─── File pick ───
   const onPickFile = (e) => {
     const f = e.target.files?.[0]
     if (!f) return
@@ -101,7 +109,6 @@ export default function StatusBar() {
     setDuration(null)
   }
 
-  // ─── Video duration check ───
   const onVideoLoaded = (e) => {
     const d = e.target.duration
     setDuration(d)
@@ -114,7 +121,6 @@ export default function StatusBar() {
     }
   }
 
-  // ─── Upload ───
   const uploadMedia = async (f, type) => {
     const ext = (f.name.split('.').pop() || '').toLowerCase() || (type === 'image' ? 'jpg' : 'mp4')
     const fileName = `${user.id}/status_${Date.now()}.${ext}`
@@ -160,7 +166,6 @@ export default function StatusBar() {
       })
       if (error) throw error
 
-      // Reset
       setFile(null)
       setPreviewUrl(null)
       setMediaType(null)
@@ -182,11 +187,9 @@ export default function StatusBar() {
     fetchStatuses()
   }
 
-  // ─── Render ───
   return (
     <div style={{ marginBottom: 16 }}>
 
-      {/* Status row */}
       <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 6 }}>
 
         {/* My status bubble */}
@@ -203,9 +206,16 @@ export default function StatusBar() {
             overflow: 'hidden'
           }}>
             {myStatus ? (myStatus.media_type === 'image' ? (
-              <img src={myStatus.media_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              <img src={myStatus.media_url} alt="" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             ) : (
-              <video src={myStatus.media_url} style={{ width: '100%', height: '100%', objectFit: 'cover' }} muted />
+              // ⚡ preload="none" — thumbnail ৰ বাবে সম্পূৰ্ণ ভিডিঅ' ডাউনলোড নহ'ব
+              <video
+                src={myStatus.media_url}
+                preload="none"
+                muted
+                playsInline
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+              />
             )) : '＋'}
           </div>
           <div style={{ fontSize: 11, marginTop: 4, color: '#333', fontWeight: myStatus ? 'bold' : 'normal' }}>
@@ -221,7 +231,7 @@ export default function StatusBar() {
             style={{ minWidth: 72, cursor: 'pointer', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center' }}
           >
             {s.profiles?.avatar_url ? (
-              <img src={s.profiles.avatar_url} alt="" style={{
+              <img src={s.profiles.avatar_url} alt="" loading="lazy" decoding="async" style={{
                 width: 56, height: 56, borderRadius: '50%', objectFit: 'cover',
                 border: '3px solid #FF9800', padding: 2
               }} />
@@ -241,7 +251,6 @@ export default function StatusBar() {
         ))}
       </div>
 
-      {/* My status preview */}
       {myStatus && (
         <div style={{
           marginTop: 8, padding: 8, background: '#e8f5e9', borderRadius: 8,
@@ -249,8 +258,8 @@ export default function StatusBar() {
         }}>
           <div style={{ width: 40, height: 40, borderRadius: 6, overflow: 'hidden', flexShrink: 0 }}>
             {myStatus.media_type === 'image'
-              ? <img src={myStatus.media_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-              : <video src={myStatus.media_url} style={{ width: '100%', height: '100%', objectFit: 'cover' }} muted />
+              ? <img src={myStatus.media_url} alt="" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              : <video src={myStatus.media_url} preload="none" muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             }
           </div>
           <div style={{ flex: 1, fontSize: 13, color: '#2e7d32' }}>
@@ -265,7 +274,6 @@ export default function StatusBar() {
         </div>
       )}
 
-      {/* ─── Post modal ─── */}
       {showModal && (
         <div
           onClick={() => { if (!posting) { setShowModal(false); setFile(null); if (previewUrl) URL.revokeObjectURL(previewUrl); setPreviewUrl(null); setMediaType(null); setCaption(''); setPledge(false) } }}
@@ -282,7 +290,6 @@ export default function StatusBar() {
               {t('status_set', 'Set status')}
             </div>
 
-            {/* File pick */}
             {!previewUrl ? (
               <label style={{
                 display: 'block', padding: 30, textAlign: 'center',
@@ -326,7 +333,6 @@ export default function StatusBar() {
               </>
             )}
 
-            {/* Caption */}
             {previewUrl && (
               <input
                 type="text"
@@ -341,7 +347,6 @@ export default function StatusBar() {
               />
             )}
 
-            {/* Dignity pledge */}
             {previewUrl && (
               <label style={{
                 display: 'flex', gap: 8, alignItems: 'flex-start',
@@ -392,7 +397,6 @@ export default function StatusBar() {
         </div>
       )}
 
-      {/* ─── Friend status viewer modal ─── */}
       {viewStatus && (
         <div
           onClick={() => setViewStatus(null)}
@@ -423,7 +427,15 @@ export default function StatusBar() {
               {viewStatus.media_type === 'image' ? (
                 <img src={viewStatus.media_url} alt="" style={{ width: '100%', maxHeight: '70vh', objectFit: 'contain', display: 'block' }} />
               ) : (
-                <video src={viewStatus.media_url} controls autoPlay style={{ width: '100%', maxHeight: '70vh', display: 'block' }} />
+                // ⚡ preload="none" + autoPlay — লগে লগে streaming আৰম্ভ হ'ব
+                <video
+                  src={viewStatus.media_url}
+                  controls
+                  autoPlay
+                  playsInline
+                  preload="none"
+                  style={{ width: '100%', maxHeight: '70vh', display: 'block', background: '#000' }}
+                />
               )}
             </div>
 

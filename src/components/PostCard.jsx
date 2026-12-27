@@ -1,8 +1,8 @@
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useState, useRef, memo } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { useTranslation } from 'react-i18next'
 
-export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
+function PostCard({ post, onUpdate, currentUser, onUserClick }) {
   const { t, i18n } = useTranslation()
 
   const [comments, setComments] = useState([])
@@ -57,14 +57,22 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
     setIsLiked(likesData?.some(l => l.user_id === currentUser?.id) || false)
   }
 
+  // ⚡ Only likes reload — comments reload নকৰি
+  const reloadLikesOnly = async () => {
+    const { data: likesData } = await supabase
+      .from('likes')
+      .select('user_id')
+      .eq('post_id', post.id)
+    setLikesCount(likesData?.length || 0)
+    setIsLiked(likesData?.some(l => l.user_id === currentUser?.id) || false)
+  }
+
   useEffect(() => { loadInteractions() }, [post.id])
 
-  // ⚡ Optimistic toggle — দ্ৰুত tap/double-tap ৰ বাবে
   const toggleLike = async () => {
     const newVal = !isLiked
     const newCount = newVal ? likesCount + 1 : Math.max(0, likesCount - 1)
 
-    // Optimistic UI update
     setIsLiked(newVal)
     setLikesCount(newCount)
 
@@ -74,7 +82,6 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
           .from('likes')
           .insert({ post_id: post.id, user_id: currentUser.id })
         if (error && error.code !== '23505') {
-          // Revert on real failure (23505 = already liked, ignore)
           setIsLiked(false)
           setLikesCount(prev => Math.max(0, prev - 1))
           console.error('Like failed:', error)
@@ -95,8 +102,7 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
       console.error('Toggle like error:', err)
     }
 
-    // Background sync — server ৰ authoritative state লৈ
-    loadInteractions()
+    reloadLikesOnly()
   }
 
   const openLikes = async () => {
@@ -344,14 +350,27 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
         </div>
       )}
 
+      {/* ⚡ Video: preload="none" — user play নকৰালৈকে download আৰম্ভ নহ'ব */}
       {post.media_url && post.media_type === 'video' && (
-        <video src={post.media_url} controls playsInline crossOrigin="anonymous" preload="metadata" style={{ width: '100%', borderRadius: 8, marginTop: 10 }} />
+        <video
+          src={post.media_url}
+          controls
+          playsInline
+          preload="none"
+          style={{ width: '100%', borderRadius: 8, marginTop: 10, background: '#000' }}
+        />
       )}
       {post.media_url && post.media_type === 'audio' && (
-        <audio src={post.media_url} controls style={{ width: '100%', marginTop: 10 }} />
+        <audio src={post.media_url} controls preload="none" style={{ width: '100%', marginTop: 10 }} />
       )}
       {post.media_url && post.media_type === 'image' && (
-        <img src={post.media_url} alt="" loading="lazy" style={{ width: '100%', borderRadius: 8, marginTop: 10 }} />
+        <img
+          src={post.media_url}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          style={{ width: '100%', borderRadius: 8, marginTop: 10 }}
+        />
       )}
       {post.media_url && post.media_type === 'document' && (
         <div style={{ marginTop: 10, padding: 10, background: '#f0f8ff', border: '1px solid #b0d4f1', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -485,7 +504,7 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
                     }}
                   >
                     {like.profiles?.avatar_url ? (
-                      <img src={like.profiles.avatar_url} alt="Avatar" style={{ width: 36, height: 36, borderRadius: '50%', objectFit: 'cover' }} />
+                      <img src={like.profiles.avatar_url} alt="Avatar" loading="lazy" decoding="async" style={{ width: 36, height: 36, borderRadius: '50%', objectFit: 'cover' }} />
                     ) : (
                       <div style={{ width: 36, height: 36, borderRadius: '50%', background: '#4CAF50', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' }}>
                         {(like.profiles?.username || 'U')[0].toUpperCase()}
@@ -508,3 +527,6 @@ export default function PostCard({ post, onUpdate, currentUser, onUserClick }) {
     </div>
   )
 }
+
+// memo — parent re-render হ'লে PostCard re-render নহ'ব
+export default memo(PostCard)
